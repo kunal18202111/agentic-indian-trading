@@ -96,10 +96,12 @@ class OptPosition:
 class OptionExecutor:
     def __init__(self, broker: Any, cfg: Optional[ExecCfg] = None, store: Any = None, notify: Optional[Callable[[str, str], None]] = None,
                  sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic,
-                 kill_fn: Callable[[], bool] = lambda: False, audit: Optional[Callable[[str, dict], None]] = None):
+                 kill_fn: Callable[[], bool] = lambda: False, audit: Optional[Callable[[str, dict], None]] = None,
+                 throttle: Callable[[], None] = lambda: None):
         self.b, self.cfg, self.store = broker, cfg or ExecCfg(), store
         self.notify = notify or (lambda lvl, msg: log.warning("[%s] %s", lvl, msg))
         self.sleep, self.clock, self.kill_fn, self.audit = sleep, clock, kill_fn, audit or (lambda k, d: None)
+        self.throttle = throttle                      # blocks until the order-rate limit allows one more order (entries AND exits are delayed, never dropped)
         self.positions: Dict[str, OptPosition] = {}
         self.closed: List[Dict[str, Any]] = []
         self.halted: Optional[str] = None
@@ -134,6 +136,7 @@ class OptionExecutor:
     def _send(self, symbol: str, side: str, qty: int, price: float, tag: str) -> BrokerOrder:
         """Place a LIMIT order and drive it to a terminal state. Never retries a placement; resolves UncertainOrder via the tag."""
         req = OrderRequest(symbol, side, qty, "LIMIT", price=round(price, 2), tag=tag)
+        self.throttle()
         try:
             oid = self.b.place_order(req)
         except UncertainOrder:

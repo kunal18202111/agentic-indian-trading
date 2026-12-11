@@ -285,3 +285,11 @@ def test_state_survives_restart_through_the_store():
     p = ex.enter(single(), NOW)
     ex2 = OptionExecutor(b, ExecCfg(), store=st, notify=lambda *a: None, sleep=lambda s: None, clock=count(0, 1.0).__next__)
     assert p.id in ex2.positions and ex2.positions[p.id].legs[0].qty == 65 and ex2.reconcile() == []
+
+
+def test_every_order_goes_through_the_throttle_including_exits():
+    calls = []
+    ex, b, al = mk(); prices(b); ex.throttle = lambda: calls.append(1)
+    p = ex.enter(single(), NOW); n_entry = len(calls)
+    ex.close(p, "manual", NOW, quotes(b))
+    assert n_entry == 1 and len(calls) == 2
