@@ -85,5 +85,6 @@ def startup_reconcile(system, broker: Broker | None = None) -> Dict[str, Any]:
     report["issues"] = issues
     if issues:
         system.pm.day_halted = True                              # halt new entries until a human resolves it
+        system.pm.incident("startup reconcile issues")
     system.audit.record("startup_reconcile", report)
     return report

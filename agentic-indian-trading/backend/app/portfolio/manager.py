@@ -13,7 +13,7 @@ from sqlalchemy import select
 from ..brokers.base import Broker
 from ..config import TradingConfig
 from ..database.audit import AuditLog
-from ..database.models import EquityRow, Setting, TradeRow
+from ..database.models import FillSlipRow, EquityRow, Setting, TradeRow
 from ..database.session import Database
 from ..risk.engine import PortfolioState
 from ..trading import costs
@@ -62,6 +62,16 @@ class PortfolioManager:
                 q = q.where(TradeRow.mode == mode)
             return list(s.scalars(q.order_by(TradeRow.exit_ts)))
 
+    golive = None                                               # set by TradingSystem: Step 7 stage machine
+
+    def incident(self, what: str) -> None:
+        """A live-mode integrity incident demotes the go-live stage by one (never automatic promotion)."""
+        if self.golive is not None and self.get_mode().startswith("LIVE"):
+            try:
+                self.golive.record_incident(what)
+            except Exception:
+                pass
+
     def realized(self, since: datetime, mode: str) -> float:
         return sum(t.net_pnl for t in self.journal(mode) if t.exit_ts.astimezone(timezone.utc) >= since.astimezone(timezone.utc))
 
@@ -77,7 +87,8 @@ class PortfolioManager:
         st = PortfolioState(cash=cash, positions=list(self.positions.values()),
                             realized_today=self.realized(day0, mode), realized_week=self.realized(week0, mode),
                             peak_equity=max(eq_hist + [cfg.capital]), day_halted=self.day_halted,
-                            uncertain_orders=len(self.exec.uncertain), order_times=list(self.exec.order_times))
+                            uncertain_orders=len(self.exec.uncertain), order_times=list(self.exec.order_times),
+                            qty_cap=self.golive.qty_cap() if self.golive is not None else None)
         st.open_order_symbols = set()
         broker = self.get_broker()
         if broker is not None and mode == "LIVE_AUTONOMOUS":
@@ -107,6 +118,12 @@ class PortfolioManager:
                        "; ".join(sig.reasons), last_price=price, high_water=price,
                        entry_charges=costs.charges("SELL" if sig.side == "SHORT" else "BUY", qty, price), side=sig.side)
         self.positions[sig.symbol] = pos
+        try:                                                     # Step 7: entry slippage vs the signal price, for the model-vs-reality comparison
+            adverse = ((price - sig.entry) if sig.side != "SHORT" else (sig.entry - price)) / sig.entry * 1e4
+            with self.db.session() as s_:
+                s_.add(FillSlipRow(mode=self.get_mode(), symbol=sig.symbol, ts=now, signal_px=sig.entry, fill_px=price, adverse_bps=adverse))
+        except Exception:
+            pass
         res = self.exec.place_stop(pos, qty)
         if res.order_id:
             pos.stop_order_id = res.order_id
@@ -223,5 +240,6 @@ class PortfolioManager:
         self.last_reconcile_issue = issue
         if issue:
             self.day_halted = True
+            self.incident("reconcile mismatch")
             self.audit.record("reconcile_mismatch", {"internal": mine, "broker": theirs})
         return issue

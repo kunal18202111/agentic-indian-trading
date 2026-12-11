@@ -76,10 +76,14 @@ class TradingSystem:
         self._paper: Optional[PaperBroker] = None
         self.compliance = ComplianceService(self.db, self.audit, lambda: self.cfg.config, public_ip)
         self.gate = LiveGate(self.db, self.audit, self.compliance, self.kill, lambda: self.cfg.config, lambda: self.live_broker)
+        from ..compliance.golive import GoLive
+        self.golive = GoLive(self.db, self.audit, lambda: self.cfg.config, settings.owner_pin)
+        self.gate.golive = self.golive
         self.modes = ModeController(self.gate, self.audit, settings.owner_pin, self.kill, lambda: self.live_broker)
         self.exec = ExecutionService(self.db, self.audit, self.kill, lambda: self.cfg.config, self.get_broker,
                                      lambda: self.modes.mode)
         self.pm = PortfolioManager(self.db, self.audit, self.exec, lambda: self.cfg.config, lambda: self.modes.mode, self.get_broker)
+        self.pm.golive = self.golive
         llm = make_llm(settings.anthropic_api_key, settings.llm_model)
         self.market_agent = MarketIntelligenceAgent(self.db, self.md)
         self.scanner = ScannerAgent(self.db, self.md)

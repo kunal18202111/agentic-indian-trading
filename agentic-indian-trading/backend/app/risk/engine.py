@@ -28,6 +28,7 @@ class PortfolioState:
     broker_funds: float | None = None          # live margin available; None in research/paper
     day_halted: bool = False                   # a loss limit already tripped today
     uncertain_orders: int = 0                  # orders whose broker status is unknown
+    qty_cap: int | None = None                 # go-live stage cap. LIVE with None means 1 share (fail closed); never raised by code on its own
 
     def invested(self) -> float:
         return sum(p.qty * p.entry for p in self.positions)
@@ -135,6 +136,8 @@ class RiskEngine:
             qty = min(qty, math.floor(max(funds, 0) / sig.entry))            # no leverage
             sector_room = cap * cfg.max_sector_exposure_pct / 100 - sector_val
             qty = min(qty, math.floor(max(sector_room, 0) / sig.entry))
+            if live:
+                qty = min(qty, 1 if st.qty_cap is None else st.qty_cap)           # Step 7: staged live size
             if qty < 1:
                 why.append("quantity is zero after risk / deployment / funds / sector limits")
             else:

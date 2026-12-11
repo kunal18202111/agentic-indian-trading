@@ -155,6 +155,8 @@ def gate_world(tmp_path, pin="1234"):
         is_live = True
         def profile(self): return {"user_id": "AB1234"}
     gate = LiveGate(w.db, w.audit, comp, w.kill, lambda: w.cfg.config, lambda: FakeLive())
+    from app.compliance.golive import GoLive
+    gate.golive = GoLive(w.db, w.audit, lambda: w.cfg.config, pin)
     mc = ModeController(gate, w.audit, pin, w.kill, lambda: FakeLive())
     return w, comp, gate, mc
 
@@ -194,8 +196,8 @@ def test_live_gate_opens_only_when_everything_is_satisfied(tmp_path):
     # paper validation: 30 winning trades over 10 days
     from datetime import timedelta
     with w.db.session() as s:
-        for i in range(30):
-            ts = datetime(2026, 11, 10, 11, 0, tzinfo=IST) + timedelta(days=i % 12)
+        for i in range(60):
+            ts = datetime(2026, 9, 1, 11, 0, tzinfo=IST) + timedelta(days=i % 45)
             pnl = 120.0 if i % 3 else -80.0
             s.add(TradeRow(mode="PAPER", symbol="TCS", strategy="orb", qty=1, entry_ts=ts, exit_ts=ts, entry_price=1,
                            exit_price=1, stop=1, target=1, exit_reason="t", gross_pnl=pnl, charges=0, net_pnl=pnl))
@@ -203,6 +205,7 @@ def test_live_gate_opens_only_when_everything_is_satisfied(tmp_path):
     with w.db.session() as s:
         for n in ("orb", "vwap_momentum", "ema_pullback"):
             s.add(StrategyStateRow(name=n, validated=True, approved=True))
+    gate.golive._save({"stage": "LIVE_1SHARE", "since": None, "history": []})
     rep = gate.report()
     assert rep["can_enable_live"], [c for c in rep["checks"] if not c["ok"]]
     assert mc.set_mode("LIVE_AUTONOMOUS", pin="1234", confirm=CONFIRM_PHRASE)["mode"] == "LIVE_AUTONOMOUS"

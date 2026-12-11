@@ -134,8 +134,9 @@ class TradingConfig(BaseModel):
         return {k[4:]: v for k, v in self.model_dump().items() if k.startswith("opt_")}
 
     # --- live-trading gate: paper validation requirements ---
-    paper_min_days: int = 10
-    paper_min_trades: int = 30
+    paper_min_days: int = 40
+    paper_min_trades: int = 50
+    golive_small_qty_cap: int = 5            # shares per order at stage LIVE_SMALL; raising it is a manual edit, never automatic
     paper_min_profit_factor: float = 1.1
 
     @field_validator("first_entry_after", "no_new_entries_after", "square_off_time", "opt_entry_after", "opt_entry_before", "opt_square_off")

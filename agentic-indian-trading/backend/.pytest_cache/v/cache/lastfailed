@@ -1,0 +1,3 @@
+{
+  "tests/test_options.py::test_enter_then_exit_on_stop_and_never_exceed_limits": true
+}

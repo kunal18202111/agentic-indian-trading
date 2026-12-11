@@ -90,6 +90,18 @@ class TradeRow(Base):
     net_pnl: Mapped[float] = mapped_column(Float)
 
 
+class FillSlipRow(Base):
+    """Entry fill vs the signal price the model assumed. adverse_bps > 0 = worse than the signal. Used to compare live slippage with the model."""
+    __tablename__ = "fill_slippage"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    mode: Mapped[str] = mapped_column(String(20), index=True)
+    symbol: Mapped[str] = mapped_column(String(32))
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    signal_px: Mapped[float] = mapped_column(Float)
+    fill_px: Mapped[float] = mapped_column(Float)
+    adverse_bps: Mapped[float] = mapped_column(Float)
+
+
 class AgentEventRow(Base):
     __tablename__ = "agent_events"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

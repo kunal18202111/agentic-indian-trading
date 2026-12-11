@@ -26,3 +26,10 @@ observed with a real account. No amount of code review replaces those.
 ## D. The switches (you, not the agent)
 `OPTIONS_LIVE_ENABLED=true` + platform mode LIVE_MONITORING via the dashboard (owner PIN + typed phrase + compliance attestations).
 Scaling beyond one lot, relaxing any limit, or turning `autonomous` on is a manual config change and a new decision each time.
+
+## E. Staged go-live (Step 7) - `GET /api/golive` shows the evidence; promotion is `POST /api/golive/promote` (owner PIN + typed phrase)
+1. **PAPER** (default): >= 56 calendar days / 40 trading days, >= 50 trades, lower 95% CI of expectancy > 0 (R), >= 20 measured fills with entry slippage <= 1.25x the model. -> phrase `PROMOTE TO LIVE 1 SHARE`
+2. **LIVE_1SHARE**: every live order is capped at 1 share by the risk engine (also the default whenever a live stage is unknown). Needs >= 15 live days, >= 20 live trades, slippage <= 1.25x model, net not worse than -1% of capital, no incident. -> phrase `PROMOTE TO LIVE SMALL`
+3. **LIVE_SMALL**: cap = `golive_small_qty_cap` (default 5). Raising it, loosening any limit or enabling autonomy is a manual config edit and a new decision.
+Automatic demotion by one stage: reconciliation mismatch, startup-reconcile issues, loss-limit halt, or live slippage > 1.5x model. Nothing promotes automatically.
+Limitations: only ENTRY slippage is compared (exit slippage is not); the paper broker fills at modelled prices, so paper slippage mostly validates the plumbing - the real comparison starts at stage 2.

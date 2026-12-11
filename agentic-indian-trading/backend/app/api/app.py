@@ -436,6 +436,21 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
         notifier.send("EMERGENCY STOP", str(out), "error")
         return out
 
+    @app.get("/api/golive")
+    def golive_report():
+        system.golive.check_demotion()
+        return system.golive.report()
+
+    class PromoteReq(BaseModel):
+        phrase: str
+
+    @app.post("/api/golive/promote")
+    def golive_promote(req: PromoteReq, x_owner_pin: Optional[str] = Header(default=None)):
+        try:
+            return system.golive.promote(x_owner_pin, req.phrase)
+        except PermissionError as e:
+            raise HTTPException(403, str(e))
+
     @app.post("/api/kill/release", dependencies=[Depends(owner)])
     def kill_release():
         system.kill.release()

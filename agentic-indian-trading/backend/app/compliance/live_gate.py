@@ -35,14 +35,15 @@ def risk_self_test() -> Check:
         sig = RawSignal("TCS", "orb", 500.0, stop, 512.0, "b", ["t"])
         return TradeProposal(sig, "IT", 500, Quote("TCS", 500.0, now, 499.9, 500.1, source="selftest"), 0, "NONE", 600, 400)
 
-    st = PortfolioState(cash=cfg.capital, peak_equity=cfg.capital)
+    st = PortfolioState(cash=cfg.capital, peak_equity=cfg.capital, qty_cap=10**9)       # sizing known-answer, cap tested below
     good = eng.decide(prop(), st, cfg, now, live=True)
     checks = [good.approved and good.qty == 50,
+              eng.decide(prop(), PortfolioState(cash=cfg.capital, peak_equity=cfg.capital), cfg, now, live=True).qty == 1,
               not eng.decide(prop(stop=0), st, cfg, now, live=True).approved,
               not eng.decide(prop(), st, cfg, now, kill_engaged=True, live=True).approved,
               not eng.decide(prop(), PortfolioState(cash=cfg.capital, peak_equity=cfg.capital, realized_today=-cfg.capital),
                              cfg, now, live=True).approved]
-    return Check("risk_engine_self_test", all(checks), f"{sum(checks)}/4 known-answer cases passed")
+    return Check("risk_engine_self_test", all(checks), f"{sum(checks)}/{len(checks)} known-answer cases passed")
 
 
 def reconciliation_self_test() -> Check:
@@ -101,12 +102,17 @@ class LiveGate:
         return Check("strategies_validated_and_approved", bool(enabled) and not bad,
                      "all enabled strategies validated and owner-approved" if not bad else f"not approved: {bad}")
 
+    def golive_stage(self) -> Check:
+        gl = getattr(self, "golive", None)
+        st = gl.stage() if gl is not None else "PAPER"
+        return Check("golive_stage_promoted", st != "PAPER", f"stage {st}: live needs the owner-promoted LIVE_1SHARE stage (see /api/golive)")
+
     def evaluate(self, include_broker: bool = True) -> List[Check]:
         checks = [Check("kill_switch_clear", not self.kill.engaged, "kill switch not engaged")]
         checks += self.compliance.preflight()
         if include_broker:
             checks.append(self.broker_auth())
-        checks += [risk_self_test(), reconciliation_self_test(), self.paper_validation(), self.strategies_approved()]
+        checks += [risk_self_test(), reconciliation_self_test(), self.paper_validation(), self.strategies_approved(), self.golive_stage()]
         return checks
 
     def report(self) -> dict:

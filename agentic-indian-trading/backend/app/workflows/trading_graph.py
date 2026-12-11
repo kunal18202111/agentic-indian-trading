@@ -72,6 +72,8 @@ def build_graph(sys):                 # sys: TradingSystem (agents + services)
         reviewed = sys.risk_agent.review(st["decisions"], st["quotes"], state, cfg(), st["now"], sys.kill.engaged,
                                          live=st["mode"] == "LIVE_AUTONOMOUS")
         if any(rd.halt for _, _, rd in reviewed):
+            if not sys.pm.day_halted:
+                sys.pm.incident("loss-limit / risk halt")
             sys.pm.day_halted = True
             sys.audit.record("trading_halted", {"reasons": [r for _, _, rd in reviewed for r in rd.reasons][:5]})
         return {"reviewed": reviewed}
