@@ -15,7 +15,7 @@ import math
 import os
 import time
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -215,7 +215,7 @@ def parse_chain(raw: Dict[str, Any], underlying: str, expiry: str) -> Chain:
                 delta=_f(g, "delta"), gamma=_f(g, "gamma"), theta=_f(g, "theta"), vega=_f(g, "vega")))
     if not out or spot <= 0:
         raise BrokerError("option chain: no usable contracts or no underlying price (response shape differs from the parser)")
-    return Chain(underlying, expiry, spot, sorted(out, key=lambda c: (c.strike, c.kind)), datetime.now())
+    return Chain(underlying, expiry, spot, sorted(out, key=lambda c: (c.strike, c.kind)), datetime.now(timezone.utc))
 
 
 def margin_required(resp: Dict[str, Any]) -> Optional[float]:
