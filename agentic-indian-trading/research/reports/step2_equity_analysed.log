@@ -1,0 +1,66 @@
+{
+ "data": {
+  "days": 59,
+  "symbols": 68,
+  "regimes": {
+   "up": 23,
+   "flat": 19,
+   "down": 17
+  },
+  "regimes_with_5plus_days": 3
+ },
+ "PBO": {
+  "pbo": 0.6428571428571429,
+  "n_combos": 70
+ },
+ "nested_walk_forward": {
+  "picks": [
+   "orb|stop0.6|rr2.5",
+   "vwap_momentum|stop0.6|rr1.5",
+   "breakdown_short|stop0.6|rr1.5",
+   "breakdown_short|stop0.6|rr1.5"
+  ],
+  "oos_net_per_fold": [
+   -2061,
+   -1476,
+   0,
+   0
+  ],
+  "oos_total_net": -3537,
+  "oos_trades": 46,
+  "oos_mean_R": -0.294,
+  "oos_R_ci95": [
+   -0.531,
+   -0.03
+  ]
+ },
+ "random_controls": {},
+ "any_variant_passes_gate": false,
+ "best_in_sample": {
+  "name": "orb|stop0.6|rr2.5",
+  "trades": 120,
+  "net_pnl": -891.0,
+  "mean_R": 0.049,
+  "R_ci95": [
+   -0.129,
+   0.23
+  ],
+  "win_rate": 50.8,
+  "profit_factor": 1.12,
+  "stress_net_pnl": -2683.0,
+  "stress_mean_R": -0.087,
+  "stress_R_ci95": [
+   -0.259,
+   0.091
+  ],
+  "DSR": 0.0,
+  "gate_passed": false,
+  "gate_failing": [
+   "history_days",
+   "expectancy_base_ci_low>0",
+   "expectancy_1.5x_costs_ci_low>0",
+   "deflated_sharpe",
+   "pbo"
+  ]
+ }
+}

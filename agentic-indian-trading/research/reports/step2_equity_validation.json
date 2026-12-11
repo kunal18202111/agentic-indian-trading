@@ -1,0 +1,496 @@
+{
+ "data": {
+  "days": 59,
+  "symbols": 68,
+  "regimes": {
+   "up": 23,
+   "flat": 19,
+   "down": 17
+  },
+  "regimes_with_5plus_days": 3
+ },
+ "trials_registered": 16,
+ "trial_log_intact": true,
+ "variants": {
+  "orb|stop0.6|rr1.5": {
+   "trades": 102,
+   "net_pnl": 22.0,
+   "mean_R": 0.032,
+   "R_ci95": [
+    -0.142,
+    0.202
+   ],
+   "win_rate": 55.9,
+   "profit_factor": 1.09,
+   "stress_net_pnl": -1237.0,
+   "stress_mean_R": -0.054,
+   "stress_R_ci95": [
+    -0.223,
+    0.116
+   ],
+   "DSR": 0.0,
+   "gate_passed": false,
+   "gate_failing": [
+    "history_days",
+    "expectancy_base_ci_low>0",
+    "expectancy_1.5x_costs_ci_low>0",
+    "deflated_sharpe",
+    "pbo"
+   ]
+  },
+  "orb|stop0.6|rr2.5": {
+   "trades": 120,
+   "net_pnl": -891.0,
+   "mean_R": 0.049,
+   "R_ci95": [
+    -0.129,
+    0.23
+   ],
+   "win_rate": 50.8,
+   "profit_factor": 1.12,
+   "stress_net_pnl": -2683.0,
+   "stress_mean_R": -0.087,
+   "stress_R_ci95": [
+    -0.259,
+    0.091
+   ],
+   "DSR": 0.0,
+   "gate_passed": false,
+   "gate_failing": [
+    "history_days",
+    "expectancy_base_ci_low>0",
+    "expectancy_1.5x_costs_ci_low>0",
+    "deflated_sharpe",
+    "pbo"
+   ]
+  },
+  "orb|stop1.0|rr1.5": {
+   "trades": 102,
+   "net_pnl": 22.0,
+   "mean_R": 0.032,
+   "R_ci95": [
+    -0.142,
+    0.202
+   ],
+   "win_rate": 55.9,
+   "profit_factor": 1.09,
+   "stress_net_pnl": -1237.0,
+   "stress_mean_R": -0.054,
+   "stress_R_ci95": [
+    -0.223,
+    0.116
+   ],
+   "DSR": 0.0,
+   "gate_passed": false,
+   "gate_failing": [
+    "history_days",
+    "expectancy_base_ci_low>0",
+    "expectancy_1.5x_costs_ci_low>0",
+    "deflated_sharpe",
+    "pbo"
+   ]
+  },
+  "orb|stop1.0|rr2.5": {
+   "trades": 114,
+   "net_pnl": -1553.0,
+   "mean_R": 0.006,
+   "R_ci95": [
+    -0.165,
+    0.171
+   ],
+   "win_rate": 50.9,
+   "profit_factor": 1.01,
+   "stress_net_pnl": -2957.0,
+   "stress_mean_R": -0.083,
+   "stress_R_ci95": [
+    -0.25,
+    0.078
+   ],
+   "DSR": 0.0,
+   "gate_passed": false,
+   "gate_failing": [
+    "history_days",
+    "expectancy_base_ci_low>0",
+    "expectancy_1.5x_costs_ci_low>0",
+    "deflated_sharpe",
+    "pbo"
+   ]
+  },
+  "vwap_momentum|stop0.6|rr1.5": {
+   "trades": 55,
+   "net_pnl": -843.0,
+   "mean_R": -0.081,
+   "R_ci95": [
+    -0.282,
+    0.126
+   ],
+   "win_rate": 43.6,
+   "profit_factor": 0.77,
+   "stress_net_pnl": -1771.0,
+   "stress_mean_R": -0.173,
+   "stress_R_ci95": [
+    -0.367,
+    0.029
+   ],
+   "DSR": 0.0,
+   "gate_passed": false,
+   "gate_failing": [
+    "trades",
+    "history_days",
+    "expectancy_base_ci_low>0",
+    "expectancy_1.5x_costs_ci_low>0",
+    "deflated_sharpe",
+    "pbo"
+   ]
+  },
+  "vwap_momentum|stop0.6|rr2.5": {
+   "trades": 57,
+   "net_pnl": -3935.0,
+   "mean_R": -0.527,
+   "R_ci95": [
+    -0.727,
+    -0.299
+   ],
+   "win_rate": 19.3,
+   "profit_factor": 0.24,
+   "stress_net_pnl": -4057.0,
+   "stress_mean_R": -0.619,
+   "stress_R_ci95": [
+    -0.843,
+    -0.37
+   ],
+   "DSR": 0.0,
+   "gate_passed": false,
+   "gate_failing": [
+    "trades",
+    "history_days",
+    "expectancy_base_ci_low>0",
+    "expectancy_1.5x_costs_ci_low>0",
+    "deflated_sharpe",
+    "pbo"
+   ]
+  },
+  "vwap_momentum|stop1.0|rr1.5": {
+   "trades": 55,
+   "net_pnl": -843.0,
+   "mean_R": -0.081,
+   "R_ci95": [
+    -0.282,
+    0.126
+   ],
+   "win_rate": 43.6,
+   "profit_factor": 0.77,
+   "stress_net_pnl": -1771.0,
+   "stress_mean_R": -0.173,
+   "stress_R_ci95": [
+    -0.367,
+    0.029
+   ],
+   "DSR": 0.0,
+   "gate_passed": false,
+   "gate_failing": [
+    "trades",
+    "history_days",
+    "expectancy_base_ci_low>0",
+    "expectancy_1.5x_costs_ci_low>0",
+    "deflated_sharpe",
+    "pbo"
+   ]
+  },
+  "vwap_momentum|stop1.0|rr2.5": {
+   "trades": 103,
+   "net_pnl": -3946.0,
+   "mean_R": -0.248,
+   "R_ci95": [
+    -0.401,
+    -0.087
+   ],
+   "win_rate": 33.0,
+   "profit_factor": 0.47,
+   "stress_net_pnl": -3958.0,
+   "stress_mean_R": -0.273,
+   "stress_R_ci95": [
+    -0.452,
+    -0.08
+   ],
+   "DSR": 0.0,
+   "gate_passed": false,
+   "gate_failing": [
+    "trades",
+    "history_days",
+    "expectancy_base_ci_low>0",
+    "expectancy_1.5x_costs_ci_low>0",
+    "deflated_sharpe",
+    "pbo"
+   ]
+  },
+  "ema_pullback|stop0.6|rr1.5": {
+   "trades": 16,
+   "net_pnl": -606.0,
+   "mean_R": -0.254,
+   "R_ci95": [
+    -0.667,
+    0.22
+   ],
+   "win_rate": 31.2,
+   "profit_factor": 0.55,
+   "stress_net_pnl": -868.0,
+   "stress_mean_R": -0.329,
+   "stress_R_ci95": [
+    -0.734,
+    0.136
+   ],
+   "DSR": 0.01,
+   "gate_passed": false,
+   "gate_failing": [
+    "trades",
+    "history_days",
+    "expectancy_base_ci_low>0",
+    "expectancy_1.5x_costs_ci_low>0",
+    "deflated_sharpe",
+    "pbo"
+   ]
+  },
+  "ema_pullback|stop0.6|rr2.5": {
+   "trades": 226,
+   "net_pnl": -3089.0,
+   "mean_R": -0.199,
+   "R_ci95": [
+    -0.339,
+    -0.059
+   ],
+   "win_rate": 37.6,
+   "profit_factor": 0.65,
+   "stress_net_pnl": -4029.0,
+   "stress_mean_R": -0.368,
+   "stress_R_ci95": [
+    -0.525,
+    -0.202
+   ],
+   "DSR": 0.0,
+   "gate_passed": false,
+   "gate_failing": [
+    "history_days",
+    "expectancy_base_ci_low>0",
+    "expectancy_1.5x_costs_ci_low>0",
+    "deflated_sharpe",
+    "pbo"
+   ]
+  },
+  "ema_pullback|stop1.0|rr1.5": {
+   "trades": 16,
+   "net_pnl": -606.0,
+   "mean_R": -0.254,
+   "R_ci95": [
+    -0.667,
+    0.22
+   ],
+   "win_rate": 31.2,
+   "profit_factor": 0.55,
+   "stress_net_pnl": -868.0,
+   "stress_mean_R": -0.329,
+   "stress_R_ci95": [
+    -0.734,
+    0.136
+   ],
+   "DSR": 0.01,
+   "gate_passed": false,
+   "gate_failing": [
+    "trades",
+    "history_days",
+    "expectancy_base_ci_low>0",
+    "expectancy_1.5x_costs_ci_low>0",
+    "deflated_sharpe",
+    "pbo"
+   ]
+  },
+  "ema_pullback|stop1.0|rr2.5": {
+   "trades": 134,
+   "net_pnl": -4012.0,
+   "mean_R": -0.176,
+   "R_ci95": [
+    -0.307,
+    -0.03
+   ],
+   "win_rate": 33.6,
+   "profit_factor": 0.59,
+   "stress_net_pnl": -4188.0,
+   "stress_mean_R": -0.295,
+   "stress_R_ci95": [
+    -0.467,
+    -0.107
+   ],
+   "DSR": 0.0,
+   "gate_passed": false,
+   "gate_failing": [
+    "trades",
+    "history_days",
+    "expectancy_base_ci_low>0",
+    "expectancy_1.5x_costs_ci_low>0",
+    "deflated_sharpe",
+    "pbo"
+   ]
+  },
+  "breakdown_short|stop0.6|rr1.5": {
+   "trades": 1,
+   "net_pnl": -33.0,
+   "mean_R": -0.131,
+   "R_ci95": [
+    -Infinity,
+    Infinity
+   ],
+   "win_rate": 0.0,
+   "profit_factor": 0.0,
+   "stress_net_pnl": -50.0,
+   "stress_mean_R": -0.192,
+   "stress_R_ci95": [
+    -Infinity,
+    Infinity
+   ],
+   "DSR": 0.0,
+   "gate_passed": false,
+   "gate_failing": [
+    "trades",
+    "history_days",
+    "expectancy_base_ci_low>0",
+    "expectancy_1.5x_costs_ci_low>0",
+    "deflated_sharpe",
+    "pbo"
+   ]
+  },
+  "breakdown_short|stop0.6|rr2.5": {
+   "trades": 143,
+   "net_pnl": -3941.0,
+   "mean_R": -0.271,
+   "R_ci95": [
+    -0.433,
+    -0.106
+   ],
+   "win_rate": 37.8,
+   "profit_factor": 0.54,
+   "stress_net_pnl": -4014.0,
+   "stress_mean_R": -0.355,
+   "stress_R_ci95": [
+    -0.535,
+    -0.177
+   ],
+   "DSR": 0.0,
+   "gate_passed": false,
+   "gate_failing": [
+    "history_days",
+    "expectancy_base_ci_low>0",
+    "expectancy_1.5x_costs_ci_low>0",
+    "deflated_sharpe",
+    "pbo"
+   ]
+  },
+  "breakdown_short|stop1.0|rr1.5": {
+   "trades": 1,
+   "net_pnl": -33.0,
+   "mean_R": -0.131,
+   "R_ci95": [
+    -Infinity,
+    Infinity
+   ],
+   "win_rate": 0.0,
+   "profit_factor": 0.0,
+   "stress_net_pnl": -50.0,
+   "stress_mean_R": -0.192,
+   "stress_R_ci95": [
+    -Infinity,
+    Infinity
+   ],
+   "DSR": 0.0,
+   "gate_passed": false,
+   "gate_failing": [
+    "trades",
+    "history_days",
+    "expectancy_base_ci_low>0",
+    "expectancy_1.5x_costs_ci_low>0",
+    "deflated_sharpe",
+    "pbo"
+   ]
+  },
+  "breakdown_short|stop1.0|rr2.5": {
+   "trades": 125,
+   "net_pnl": -3853.0,
+   "mean_R": -0.151,
+   "R_ci95": [
+    -0.304,
+    0.002
+   ],
+   "win_rate": 44.0,
+   "profit_factor": 0.65,
+   "stress_net_pnl": -3879.0,
+   "stress_mean_R": -0.246,
+   "stress_R_ci95": [
+    -0.431,
+    -0.056
+   ],
+   "DSR": 0.0,
+   "gate_passed": false,
+   "gate_failing": [
+    "trades",
+    "history_days",
+    "expectancy_base_ci_low>0",
+    "expectancy_1.5x_costs_ci_low>0",
+    "deflated_sharpe",
+    "pbo"
+   ]
+  }
+ },
+ "best_in_sample": {
+  "name": "orb|stop0.6|rr2.5",
+  "trades": 120,
+  "net_pnl": -891.0,
+  "mean_R": 0.049,
+  "R_ci95": [
+   -0.129,
+   0.23
+  ],
+  "win_rate": 50.8,
+  "profit_factor": 1.12,
+  "stress_net_pnl": -2683.0,
+  "stress_mean_R": -0.087,
+  "stress_R_ci95": [
+   -0.259,
+   0.091
+  ],
+  "DSR": 0.0,
+  "gate_passed": false,
+  "gate_failing": [
+   "history_days",
+   "expectancy_base_ci_low>0",
+   "expectancy_1.5x_costs_ci_low>0",
+   "deflated_sharpe",
+   "pbo"
+  ]
+ },
+ "PBO": {
+  "pbo": 0.6428571428571429,
+  "n_combos": 70
+ },
+ "nested_walk_forward": {
+  "picks": [
+   "orb|stop0.6|rr2.5",
+   "vwap_momentum|stop0.6|rr1.5",
+   "breakdown_short|stop0.6|rr1.5",
+   "breakdown_short|stop0.6|rr1.5"
+  ],
+  "oos_net_per_fold": [
+   -2061,
+   -1476,
+   0,
+   0
+  ],
+  "oos_total_net": -3537,
+  "oos_trades": 46,
+  "oos_mean_R": -0.294,
+  "oos_R_ci95": [
+   -0.531,
+   -0.03
+  ]
+ },
+ "random_controls": {},
+ "any_variant_passes_gate": false
+}
