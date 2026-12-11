@@ -5,12 +5,16 @@ from __future__ import annotations
 from typing import Optional
 
 from ..config import Settings
-from .providers import AngelData, GrowwData, MarketData, NoData
+from .providers import AngelData, GrowwData, MarketData, NoData, UpstoxData
 
 
 def build_feed(s: Settings):
     """Returns (live_reader, MarketData) or (None, NoData). 'auto' prefers Groww (same prices as the Groww app, one login)."""
     want = (s.live_data_provider or "auto").lower()
+    if want in ("auto", "upstox") and s.upstox_access_token:          # free, read-only token: preferred for display/paper data when configured
+        from .upstox_live import UpstoxLive
+        live = UpstoxLive(s.upstox_access_token, s.upstox_base_url)
+        return live, UpstoxData(live)
     if want in ("auto", "groww") and s.groww_api_key:
         from ..brokers.groww.broker import login as groww_login
         from .groww_live import GrowwLive

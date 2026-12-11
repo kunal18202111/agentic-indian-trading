@@ -153,13 +153,30 @@ class GrowwData(MarketData):
         return self.live.quotes(list(symbols))
 
 
+class UpstoxData(MarketData):
+    """Quotes and candles from Upstox (free with an Upstox account; read-only Analytics Token). Data only; it cannot place orders."""
+    source = "upstox-live"
+
+    def __init__(self, live):
+        self.live = live
+
+    def candles(self, symbol, interval="5m", days=5):
+        return drop_forming_bar(self.live.candles("NSE", symbol, interval, days), interval)
+
+    def index_candles(self, name, interval="5m", days=5):
+        return drop_forming_bar(self.live.index_candles(name, interval, days), interval)
+
+    def quotes(self, symbols):
+        return self.live.quotes(list(symbols))
+
+
 class NoData(MarketData):
     """Used when no live feed is configured: fails loudly instead of quietly serving a delayed, unofficial feed."""
     source = "none"
 
     def _no(self):
         from .groww_live import DataUnavailable
-        raise DataUnavailable("no market-data feed configured: set GROWW_API_KEY with the paid data plan, or ANGEL_* (free)")
+        raise DataUnavailable("no market-data feed configured: set UPSTOX_ACCESS_TOKEN (free), ANGEL_* (free), or GROWW_API_KEY with the paid data plan")
 
     def candles(self, symbol, interval="5m", days=5):
         self._no()

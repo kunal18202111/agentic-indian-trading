@@ -38,7 +38,9 @@ class Settings(BaseSettings):
     groww_api_key: Optional[str] = None
     groww_api_secret: Optional[str] = None
     groww_totp_secret: Optional[str] = None
-    live_data_provider: str = "auto"          # auto = Groww if its key is set (paid data plan), else Angel One (free); or "groww" / "angel"
+    upstox_access_token: Optional[str] = None  # Upstox ANALYTICS token (read-only, 1 year) - free market data; cannot place orders
+    upstox_base_url: str = "https://api.upstox.com"
+    live_data_provider: str = "auto"          # auto = Upstox if UPSTOX_ACCESS_TOKEN is set, else Groww (paid data plan), else Angel One; or "upstox" / "groww" / "angel"
     angel_api_key: Optional[str] = None        # free market data: Angel One SmartAPI (orders still go via Groww)
     angel_client_id: Optional[str] = None
     angel_pin: Optional[str] = None
