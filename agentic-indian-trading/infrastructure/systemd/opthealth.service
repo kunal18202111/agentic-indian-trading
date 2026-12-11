@@ -1,0 +1,8 @@
+[Unit]
+Description=Options agent dead-man check
+[Service]
+Type=oneshot
+User=trader
+EnvironmentFile=/etc/trading/env
+WorkingDirectory=/opt/agentic-indian-trading/backend
+ExecStart=/opt/agentic-indian-trading/.venv/bin/python scripts/healthcheck.py

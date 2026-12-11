@@ -31,7 +31,9 @@ class Settings(BaseSettings):
 
     database_url: str = f"sqlite:///{ROOT}/data/trading.db"
     redis_url: Optional[str] = None
-    primary_broker: str = "groww"                 # the one live adapter to develop and test first; Kite stays an optional second adapter
+    primary_broker: str = "groww"
+    options_agent_enabled: bool = False       # runs the options agent service (PAPER). Off by default.
+    options_live_enabled: bool = False        # owner flag; live ALSO needs LIVE mode, F&O readiness and a green go-live checklist                 # the one live adapter to develop and test first; Kite stays an optional second adapter
     groww_api_key: Optional[str] = None
     groww_api_secret: Optional[str] = None
     groww_totp_secret: Optional[str] = None

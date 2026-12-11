@@ -450,3 +450,19 @@ class GrowwBroker(Broker):
         if need is None:
             return {"ok": False, "required": None, "available": have, "reason": "margin response not understood - refusing"}
         return {"ok": need <= have, "required": need, "available": have, "reason": "" if need <= have else "insufficient margin"}
+
+    def active_protections(self) -> List[str]:
+        """Ids of ACTIVE OCO smart orders in every segment (used by the emergency flatten). Response field names are UNVERIFIED."""
+        ids: List[str] = []
+        g = self.g
+        for seg in self._segs():
+            try:
+                r = self.c.read("get_smart_order_list", smart_order_type=g.SMART_ORDER_TYPE_OCO, segment=seg, status=g.SMART_ORDER_STATUS_ACTIVE)
+            except BrokerError:
+                continue
+            for x in _first(r, "smart_orders", "orders", "smart_order_list", default=[]) or []:
+                sid = _first(x, "smart_order_id", "id")
+                if sid:
+                    self._seg_of[self.OCO_PREFIX + str(sid)] = seg
+                    ids.append(self.OCO_PREFIX + str(sid))
+        return ids

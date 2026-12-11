@@ -277,17 +277,54 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
                 log.exception("breakout radar failed")
             await asyncio.sleep(120)
 
+    # ---- options agent service (paper unless every live gate is green; OFF unless OPTIONS_AGENT_ENABLED) ----
+    optagent = None
+    if settings.options_agent_enabled:
+        from ..optionsagent.service import OptionsAgentService, ServiceDeps
+        from ..brokers.groww.fno import load_master as _load_master
+        from ..config import ROOT as _R
+
+        def _data_broker():
+            b = system.live_broker
+            if b is None or getattr(b, "name", "") != "groww":
+                return None
+            if getattr(b, "master", None) is None:
+                try:
+                    b.master = _load_master(_R / "data" / "instruments.csv")
+                except Exception:
+                    return None
+            return b
+
+        optagent = OptionsAgentService(ServiceDeps(
+            root=_R, db=system.db, data_broker=_data_broker, master=lambda: getattr(_data_broker(), "master", None),
+            platform_mode=lambda: system.modes.mode, kill_engaged=lambda: system.kill.engaged, md=system.md,
+            notify=lambda t, m, lvl="info": notifier.send(t, m, lvl), audit=system.audit.record, live_broker=lambda: system.live_broker,
+            capital=system.cfg.config.capital, live_enabled=settings.options_live_enabled))
+
+    async def optagent_loop():
+        n = 0
+        while True:
+            try:
+                await asyncio.wait_for(asyncio.to_thread(optagent.monitor_tick), timeout=60)
+                n += 1
+                if n % 6 == 0:                                   # a decision cycle about every minute; the pipeline/gate enforce the windows
+                    await asyncio.wait_for(asyncio.to_thread(optagent.decision_tick), timeout=90)
+            except Exception:
+                log.exception("options agent loop failed")
+            await asyncio.sleep(10)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        btask = otask = rtask = dtask = None
+        btask = otask = rtask = dtask = atask = None
         if run_background:
             runner.start()
             btask = asyncio.create_task(board_loop())
             otask = asyncio.create_task(options_loop())
             rtask = asyncio.create_task(radar_loop())
             dtask = asyncio.create_task(desk_loop())
+            atask = asyncio.create_task(optagent_loop()) if optagent else None
         yield
-        for t_ in (btask, otask, rtask, dtask):
+        for t_ in (btask, otask, rtask, dtask, atask):
             if t_:
                 t_.cancel()
         await runner.stop()
@@ -448,6 +485,31 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
         """The trading desk's plan: bias, levels, option contracts and triggers, stock ideas with news, headlines. Gate only; no orders."""
         return {**(desk.plan or {"status": desk_status(datetime.now(IST)), "summary": "no plan yet: the desk refreshes every 5 minutes during market hours"}),
                 "gate_enabled": system.cfg.config.desk_gate}
+
+    # ---- options agent API ----
+    def _need_agent():
+        if optagent is None:
+            raise HTTPException(404, "options agent is disabled (set OPTIONS_AGENT_ENABLED=true)")
+        return optagent
+
+    @app.get("/api/optagent/status")
+    def optagent_status():
+        return _need_agent().status()
+
+    @app.post("/api/optagent/confirm/{token}", dependencies=[Depends(owner)])
+    def optagent_confirm(token: str):
+        return _need_agent().confirm(token, "owner")
+
+    @app.post("/api/optagent/flatten", dependencies=[Depends(owner)])
+    def optagent_flatten():
+        return _need_agent().flatten_all("owner flatten (API)")
+
+    class HaltReset(BaseModel):
+        acknowledge: str
+
+    @app.post("/api/optagent/reset-halt", dependencies=[Depends(owner)])
+    def optagent_reset(r: HaltReset):
+        return _need_agent().reset_halt("owner", r.acknowledge)
 
     @app.get("/api/radar")
     def radar():

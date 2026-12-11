@@ -1,0 +1,7 @@
+[Unit]
+Description=Run the options agent dead-man check every minute
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=5s
+[Install]
+WantedBy=timers.target

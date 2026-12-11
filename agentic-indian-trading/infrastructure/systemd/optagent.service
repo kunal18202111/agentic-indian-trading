@@ -1,0 +1,21 @@
+# /etc/systemd/system/optagent.service  - the trading app (options agent in PAPER unless every live gate is green)
+[Unit]
+Description=Agentic Indian Trading (options agent)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=trader
+WorkingDirectory=/opt/agentic-indian-trading/backend
+EnvironmentFile=/etc/trading/env            # chmod 600, owner trader; holds GROWW_*, OWNER_PIN, TELEGRAM_*; NEVER in the repo
+Environment=OPTIONS_AGENT_ENABLED=true TZ=Asia/Kolkata
+ExecStart=/opt/agentic-indian-trading/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+Restart=on-failure
+RestartSec=5
+# a restart is safe: positions/orders are reconciled against the broker on start; entries stay halted on any mismatch
+NoNewPrivileges=true
+ProtectSystem=full
+ReadWritePaths=/opt/agentic-indian-trading/data
+
+[Install]
+WantedBy=multi-user.target

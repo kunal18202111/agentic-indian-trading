@@ -104,6 +104,7 @@ class OptionExecutor:
         self.sleep, self.clock, self.kill_fn, self.audit = sleep, clock, kill_fn, audit or (lambda k, d: None)
         self.throttle = throttle                      # blocks until the order-rate limit allows one more order (entries AND exits are delayed, never dropped)
         self.positions: Dict[str, OptPosition] = {}
+        self.fill_records: List[Dict[str, Any]] = []      # model price vs actual fill, for the forward-test slippage report
         self.closed: List[Dict[str, Any]] = []
         self.halted: Optional[str] = None
         self._seq = 0
@@ -185,6 +186,8 @@ class OptionExecutor:
                 lim = round(round((pl.price + buf if l.side == "BUY" else max(pl.price - buf, TICK)) / TICK) * TICK, 2)
                 o = self._send(l.symbol, l.side, units, lim, self._tag(pid, f"e{i}"))
                 l.qty, l.entry_px = o.filled_qty, (o.avg_price or pl.price)
+                if o.filled_qty:
+                    self.fill_records.append(dict(day=now.date().isoformat(), symbol=l.symbol, side=l.side, qty=o.filled_qty, model_px=pl.price, fill_px=l.entry_px))
                 filled[i] = o.filled_qty
                 if o.filled_qty == 0:
                     break                                   # a leg that did not fill: stop sending, unwind what is already on
@@ -408,6 +411,9 @@ class OptionExecutor:
                 self._halt(f"exit order for {l.symbol} uncertain: {e}")
                 break
             done += o.filled_qty; px_sum += o.filled_qty * (o.avg_price or px)
+            if o.filled_qty and quote.get("bid" if closing == "SELL" else "ask"):
+                self.fill_records.append(dict(day=now.date().isoformat(), symbol=l.symbol, side=closing, qty=o.filled_qty,
+                                              model_px=quote["bid" if closing == "SELL" else "ask"], fill_px=o.avg_price or px))
         if done:
             l.exit_px = (l.exit_px * l.exit_qty + px_sum) / (l.exit_qty + done) if l.exit_qty else px_sum / done
             l.exit_qty += done

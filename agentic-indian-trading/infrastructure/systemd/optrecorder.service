@@ -1,0 +1,16 @@
+# /etc/systemd/system/optrecorder.service  - read-only chain/bar recorder (separate process: survives agent crashes)
+[Unit]
+Description=Option chain recorder
+After=network-online.target
+
+[Service]
+User=trader
+WorkingDirectory=/opt/agentic-indian-trading/backend
+EnvironmentFile=/etc/trading/env
+Environment=TZ=Asia/Kolkata
+ExecStart=/opt/agentic-indian-trading/.venv/bin/python scripts/record_chain.py
+Restart=always
+RestartSec=20
+
+[Install]
+WantedBy=multi-user.target
