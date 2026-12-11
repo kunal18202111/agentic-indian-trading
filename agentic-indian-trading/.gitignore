@@ -12,3 +12,4 @@ frontend/.env.local
 backend/.env
 research/reports/*.json
 .DS_Store
+!backend/app/data/

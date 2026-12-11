@@ -64,8 +64,16 @@ class TrialLog:
             f.flush(); os.fsync(f.fileno())
         return len(rows) + 1
 
+    def register_once(self, name: str, params: Dict[str, Any], note: str = "") -> Tuple[int, bool]:
+        """Re-running an identical variant is not a new trial; a changed one is. Returns (trial number, is_new)."""
+        for r in self._rows():
+            if r["name"] == name and r["params"] == json.loads(json.dumps(params, default=str)) and not r["metrics"]:
+                return r["n"], False
+        return self.register(name, params, note=note), True
+
     def count(self) -> int:
-        return len(self._rows())
+        """Number of VARIANTS tried (registration lines). Result lines are annotations of an existing trial, not new trials."""
+        return sum(1 for r in self._rows() if not r.get("metrics"))
 
     def sharpes(self) -> List[float]:
         return [r["metrics"]["sharpe"] for r in self._rows() if "sharpe" in r.get("metrics", {})]

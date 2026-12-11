@@ -80,7 +80,7 @@ class Backtester:
         self.cfg, self.risk = cfg, risk or RiskEngine()
 
     def run(self, frames: Dict[str, pd.DataFrame], strategies: List[Strategy], index_df: Optional[pd.DataFrame] = None,
-            slippage_mult: float = 1.0, on_close=None) -> BacktestResult:
+            slippage_mult: float = 1.0, on_close=None, cost_mult: float = 1.0) -> BacktestResult:
         cfg = self.cfg                                   # the risk gate always uses the configured assumptions
         data = {s: ind.add_all(df) for s, df in frames.items()}
         turnover = {s: float((df["close"] * df["volume"]).groupby(df.index.date).sum().mean() / 1e7) for s, df in frames.items()}
@@ -103,13 +103,14 @@ class Backtester:
             nonlocal cum_net, peak, realized_today, realized_week
             px = px * (1 + slip) if pos.short else px * (1 - slip)          # a short buys back (pays up); a long sells (gives up)
             gross = ((pos.entry - px) if pos.short else (px - pos.entry)) * pos.qty
-            ch = pos.entry_charges + costs.charges("BUY" if pos.short else "SELL", pos.qty, px)
+            ch = pos.entry_charges + costs.charges("BUY" if pos.short else "SELL", pos.qty, px) * cost_mult
             net = gross - ch
             cum_net += net; realized_today += net; realized_week += net
             peak = max(peak, cfg.capital + cum_net)
             trades.append({"symbol": pos.symbol, "strategy": pos.strategy, "entry_ts": pos.entry_ts, "exit_ts": ts,
                            "qty": pos.qty, "entry": pos.entry, "exit": px, "gross": gross, "charges": ch, "net": net,
-                           "reason": reason, "notional": pos.qty * pos.entry, "side": pos.side})
+                           "reason": reason, "notional": pos.qty * pos.entry, "side": pos.side,
+                           "risk": pos.qty * pos.r, "r": (net / (pos.qty * pos.r)) if pos.r > 0 and pos.qty else None})   # R = net result / initial risk
             positions.pop(pos.symbol, None)
             if on_close:                                   # lets a learner see each closed trade before later entries
                 on_close(trades[-1])
@@ -134,7 +135,7 @@ class Backtester:
                     continue                                    # gapped through the stop / chased: skip
                 positions[sym] = Position(sym, sig.strategy, qty, fill, sig.stop, sig.target, ts.to_pydatetime(), sig.stop,
                                           sector_of(sym), "; ".join(sig.reasons), last_price=fill, high_water=fill,
-                                          entry_charges=costs.charges("SELL" if short else "BUY", qty, fill), side=sig.side)
+                                          entry_charges=costs.charges("SELL" if short else "BUY", qty, fill) * cost_mult, side=sig.side)
             # --- 2. manage open positions on this (completed) bar ---
             for sym, pos in list(positions.items()):
                 if ts not in data[sym].index:

@@ -59,7 +59,10 @@ def test_trial_log_counts_every_variant_and_detects_edits(tmp_path):
     t = TrialLog(tmp_path / "trials.jsonl")
     assert t.count() == 0
     for i in range(5):
-        t.register(f"v{i}", {"x": i}, {"sharpe": 0.1 * i})
+        assert t.register_once(f"v{i}", {"x": i}) == (i + 1, True)
+    assert t.register_once("v0", {"x": 0}) == (1, False)              # re-running an identical variant is not a new trial
+    for i in range(5):
+        t.register(f"v{i}:result", {"x": i}, {"sharpe": 0.1 * i})     # results annotate trials; they are not trials
     assert t.count() == 5 and t.verify() and len(t.sharpes()) == 5
     lines = (tmp_path / "trials.jsonl").read_text().splitlines()
     d = json.loads(lines[2]); d["metrics"]["sharpe"] = 9.9; lines[2] = json.dumps(d)
@@ -128,7 +131,7 @@ def noise_study(tmp_path_factory):
 
 def test_study_registers_the_trial_first_and_never_passes_on_noise_or_short_history(noise_study):
     m, sn, tl, rep = noise_study
-    assert tl.count() == 2 and rep["trial_log_intact"] and rep["variant"] == 1
+    assert tl.count() == 1 and rep["trial_log_intact"] and rep["variant"] == 1
     assert rep["gate"]["passed"] is False and "history_days" in rep["gate"]["failing"] and "trades" in rep["gate"]["failing"]
     assert any("not replayed" in n for n in rep["notes"])
 

@@ -74,3 +74,13 @@ def test_metrics_empty():
     from app.backtesting.engine import BacktestResult
     m = compute_metrics(BacktestResult(pd.DataFrame(), pd.Series(dtype=float), CFG, 0))
     assert m["trades"] == 0
+
+
+def test_cost_multiplier_scales_charges_and_trades_carry_R():
+    base = Backtester(CFG).run(frames(), [OpeningRangeBreakout(), VWAPMomentum()])
+    hard = Backtester(CFG).run(frames(), [OpeningRangeBreakout(), VWAPMomentum()], cost_mult=1.5)
+    assert len(base.trades) == len(hard.trades) > 0
+    assert hard.trades["charges"].sum() == pytest.approx(base.trades["charges"].sum() * 1.5, rel=1e-6)
+    assert hard.metrics["net_pnl"] < base.metrics["net_pnl"]
+    t = base.trades
+    assert (t["risk"] > 0).all() and ((t["r"] - t["net"] / t["risk"]).abs() < 1e-9).all()        # R = net / initial risk

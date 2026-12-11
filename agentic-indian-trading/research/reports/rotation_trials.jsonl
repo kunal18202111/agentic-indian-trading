@@ -1,0 +1,12 @@
+{"n": 1, "name": "rot|n10|lb126|f1", "params": {"n": 10, "lb": 126, "filter": true}, "metrics": {}, "note": "", "prev": "0000000000000000", "hash": "e20d37d7b4f3e510"}
+{"n": 2, "name": "rot|n10|lb126|f0", "params": {"n": 10, "lb": 126, "filter": false}, "metrics": {}, "note": "", "prev": "e20d37d7b4f3e510", "hash": "bbc9481dbd8b9a68"}
+{"n": 3, "name": "rot|n10|lb252|f1", "params": {"n": 10, "lb": 252, "filter": true}, "metrics": {}, "note": "", "prev": "bbc9481dbd8b9a68", "hash": "8d856a846cd566f4"}
+{"n": 4, "name": "rot|n10|lb252|f0", "params": {"n": 10, "lb": 252, "filter": false}, "metrics": {}, "note": "", "prev": "8d856a846cd566f4", "hash": "9acfe91a6ba61888"}
+{"n": 5, "name": "rot|n20|lb126|f1", "params": {"n": 20, "lb": 126, "filter": true}, "metrics": {}, "note": "", "prev": "9acfe91a6ba61888", "hash": "37816c8624b2e31e"}
+{"n": 6, "name": "rot|n20|lb126|f0", "params": {"n": 20, "lb": 126, "filter": false}, "metrics": {}, "note": "", "prev": "37816c8624b2e31e", "hash": "673a9b4dd00fd643"}
+{"n": 7, "name": "rot|n20|lb252|f1", "params": {"n": 20, "lb": 252, "filter": true}, "metrics": {}, "note": "", "prev": "673a9b4dd00fd643", "hash": "74f38755edbf2b7a"}
+{"n": 8, "name": "rot|n20|lb252|f0", "params": {"n": 20, "lb": 252, "filter": false}, "metrics": {}, "note": "", "prev": "74f38755edbf2b7a", "hash": "a58d160f3fba7a32"}
+{"n": 9, "name": "rot|n30|lb126|f1", "params": {"n": 30, "lb": 126, "filter": true}, "metrics": {}, "note": "", "prev": "a58d160f3fba7a32", "hash": "060b5fa2d2cc560f"}
+{"n": 10, "name": "rot|n30|lb126|f0", "params": {"n": 30, "lb": 126, "filter": false}, "metrics": {}, "note": "", "prev": "060b5fa2d2cc560f", "hash": "6158dd6365afd206"}
+{"n": 11, "name": "rot|n30|lb252|f1", "params": {"n": 30, "lb": 252, "filter": true}, "metrics": {}, "note": "", "prev": "6158dd6365afd206", "hash": "688282372b64191d"}
+{"n": 12, "name": "rot|n30|lb252|f0", "params": {"n": 30, "lb": 252, "filter": false}, "metrics": {}, "note": "", "prev": "688282372b64191d", "hash": "a102ba78bdd9b947"}
