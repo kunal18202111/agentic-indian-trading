@@ -51,7 +51,9 @@ def build_graph(sys):                 # sys: TradingSystem (agents + services)
         return {"tech": {c.symbol: sys.tech_agent.snapshot(c) for c in st["candidates"]}}
 
     def news(st: CycleState):
-        return {"news": sys.news_agent.assess([c.symbol for c in st["candidates"]], st["now"])}
+        news = sys.news_agent.assess([c.symbol for c in st["candidates"]], st["now"])
+        guard = getattr(sys, "event_guard", None)            # Step 5: extracted announcement events can only RAISE news risk (RiskEngine rejects HIGH)
+        return {"news": guard.overlay(news, st["now"].date()) if guard is not None else news}
 
     def strategy(st: CycleState):
         sigs = sys.strategy_agent.signals(st["candidates"], st["ctx"], cfg(), st["mode"])
