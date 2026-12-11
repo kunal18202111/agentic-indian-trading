@@ -43,7 +43,7 @@ data, nifty = fetch()
 C = pd.DataFrame({s: d["close"] for s, d in data.items()}).sort_index().ffill()
 import os
 if os.environ.get("LARGE"):
-    big = [l.strip() for l in open(pathlib.Path(__file__).resolve().parents[2] / "universe.txt") if l.strip() and not l.startswith("#")]
+    big = [l.strip() for l in open(pathlib.Path(__file__).resolve().parents[1] / "universe" / "universe.txt") if l.strip() and not l.startswith("#")]
     C = C[[c for c in C.columns if c in big]]; print("large-cap subset:", C.shape[1], "stocks")
 cap_cash = 50_000.0
 out = {}

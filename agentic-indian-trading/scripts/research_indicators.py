@@ -73,7 +73,7 @@ def main():
     md = make_md(); frames = {}
     syms = cfg.watchlist
     if "--universe" in sys.argv:
-        syms = [l.strip() for l in open(pathlib.Path(__file__).resolve().parents[2] / "universe.txt") if l.strip() and not l.startswith("#")]
+        syms = [l.strip() for l in open(pathlib.Path(__file__).resolve().parents[1] / "universe" / "universe.txt") if l.strip() and not l.startswith("#")]
     print(f"testing on {len(syms)} symbols", flush=True)
     for sym in syms:
         try: frames[sym] = md.candles(sym, "5m", 59)

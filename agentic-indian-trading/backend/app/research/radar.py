@@ -11,7 +11,7 @@ import pandas as pd
 from ..strategies import indicators as ind
 
 ROOT = Path(__file__).resolve().parents[3]          # .../agentic-indian-trading
-FILES = [ROOT.parent / "universe.txt", ROOT.parent / "universe_wide_extra.txt"]
+FILES = [ROOT / "universe" / "universe.txt", ROOT / "universe" / "universe_wide_extra.txt"]
 LOOK = 6                                             # bars (30 min) the breakout must clear
 SLOW = 12                                            # bars (60 min) of range used as context
 

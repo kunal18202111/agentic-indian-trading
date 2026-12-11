@@ -7,7 +7,7 @@ import pandas as pd
 from app.strategies import indicators as ind
 from app.market_data.factory import make_md
 
-root = pathlib.Path(__file__).resolve().parents[2]
+root = pathlib.Path(__file__).resolve().parents[1] / "universe"
 syms = [l.strip() for l in open(root / "universe.txt") if l.strip() and not l.startswith("#")]
 md = make_md()
 def _daily(df):

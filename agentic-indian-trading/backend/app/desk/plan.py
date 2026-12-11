@@ -180,9 +180,9 @@ def narrative(plan: Dict[str, Any]) -> str:
 class Desk:
     def __init__(self, bars_fn: Callable[[str], pd.DataFrame], daily_fn: Callable[[str], pd.DataFrame], vix_fn: Callable[[], Tuple[float, float]],
                  radar_fn: Callable[[], Optional[Dict[str, Any]]], news_fn: Callable[[List[str]], Dict[str, dict]],
-                 market_news_fn: Callable[[], List[dict]], max_loss_rs: float = 3500.0, stop_pct: float = 25.0):
+                 market_news_fn: Callable[[], List[dict]], limits_fn: Callable[[], Tuple[float, float]] = lambda: (3500.0, 25.0)):
         self.bars_fn, self.daily_fn, self.vix_fn, self.radar_fn, self.news_fn, self.market_news_fn = bars_fn, daily_fn, vix_fn, radar_fn, news_fn, market_news_fn
-        self.max_loss_rs, self.stop_pct = max_loss_rs, stop_pct
+        self.limits_fn = limits_fn                # (max loss per lot in Rs, premium stop %), read from the single config each refresh
         self.plan: Dict[str, Any] = self._load()
 
     def _load(self) -> Dict[str, Any]:
@@ -207,7 +207,7 @@ class Desk:
             try:
                 v = index_view(name, self.bars_fn(name), self.daily_fn(name), vix_chg, breadth, news_sent, now)
                 views[name] = v
-                opts[name] = option_plan(v, v["price"], vix, now, self.max_loss_rs, self.stop_pct)
+                opts[name] = option_plan(v, v["price"], vix, now, *self.limits_fn())
             except Exception as e:
                 views[name] = {"name": name, "error": f"{type(e).__name__}: {e}"[:160], "bias": "NEUTRAL", "score": 0, "reasons": []}
         good = [v for v in views.values() if "error" not in v]

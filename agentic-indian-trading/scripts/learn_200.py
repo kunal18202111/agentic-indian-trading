@@ -34,7 +34,7 @@ def fetch():
     from app.market_data.factory import make_md
     md = make_md()
     files = ["universe.txt"] + (["universe_wide_extra.txt"] if os.environ.get("WIDE") else [])
-    syms = list(dict.fromkeys(l.strip() for f in files for l in open(ROOT.parent / f) if l.strip() and not l.startswith("#")))
+    syms = list(dict.fromkeys(l.strip() for f in files for l in open(ROOT / "universe" / f) if l.strip() and not l.startswith("#")))
     frames, skipped = {}, []
     for s in syms:
         try: frames[s] = md.candles(s, "5m", 59)

@@ -11,7 +11,7 @@ from app.market_data.factory import make_md
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 OUT = ROOT / "research" / "reports"; CACHE = OUT / "daily.pkl"
-syms = list(dict.fromkeys(l.strip() for f in ("universe.txt", "universe_wide_extra.txt") for l in open(ROOT.parent / f) if l.strip() and not l.startswith("#")))
+syms = list(dict.fromkeys(l.strip() for f in ("universe.txt", "universe_wide_extra.txt") for l in open(ROOT / "universe" / f) if l.strip() and not l.startswith("#")))
 
 
 md = make_md()

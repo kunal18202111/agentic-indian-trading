@@ -75,8 +75,8 @@ class TradingSystem:
         self.live_broker: Optional[Broker] = None  # the connected live broker (Groww or Zerodha), once authenticated
         self._paper: Optional[PaperBroker] = None
         self.compliance = ComplianceService(self.db, self.audit, lambda: self.cfg.config, public_ip)
-        self.gate = LiveGate(self.db, self.audit, self.compliance, self.kill, lambda: self.cfg.config, lambda: self.zerodha)
-        self.modes = ModeController(self.gate, self.audit, settings.owner_pin, self.kill, lambda: self.zerodha)
+        self.gate = LiveGate(self.db, self.audit, self.compliance, self.kill, lambda: self.cfg.config, lambda: self.live_broker)
+        self.modes = ModeController(self.gate, self.audit, settings.owner_pin, self.kill, lambda: self.live_broker)
         self.exec = ExecutionService(self.db, self.audit, self.kill, lambda: self.cfg.config, self.get_broker,
                                      lambda: self.modes.mode)
         self.pm = PortfolioManager(self.db, self.audit, self.exec, lambda: self.cfg.config, lambda: self.modes.mode, self.get_broker)
@@ -99,14 +99,6 @@ class TradingSystem:
         self.last_news: Dict[str, Any] = {}
         self.lock = threading.Lock()
 
-    @property
-    def zerodha(self):                            # historical name: the live broker, whichever it is
-        return self.live_broker
-
-    @zerodha.setter
-    def zerodha(self, b) -> None:
-        self.live_broker = b
-
     # ---- broker selection by mode ----
     def get_broker(self) -> Optional[Broker]:
         mode = self.modes.mode
@@ -120,13 +112,13 @@ class TradingSystem:
                     log.exception("could not restore paper positions into the simulated broker")
             return self._paper
         if mode in ("LIVE_MONITORING", "LIVE_AUTONOMOUS"):
-            return self.zerodha
+            return self.live_broker
         return None
 
     def quotes(self, symbols: List[str]) -> Dict[str, Quote]:
         try:
-            if self.modes.mode.startswith("LIVE") and self.zerodha is not None:
-                return self.zerodha.quote(symbols)
+            if self.modes.mode.startswith("LIVE") and self.live_broker is not None:
+                return self.live_broker.quote(symbols)
             return self.md.quotes(symbols)
         except Exception as e:
             log.warning("quote fetch failed: %s", e)
@@ -192,4 +184,4 @@ class TradingSystem:
                 "week_pnl": round(st.realized_week + st.unrealised(), 2), "equity": round(st.equity(), 2),
                 "open_positions": len(self.pm.positions), "halted": self.pm.day_halted,
                 "data_source": self.md.source, "simulated_data": self.md.simulated,
-                "broker_connected": self.zerodha is not None, "audit_intact": self.audit.verify()}
+                "broker_connected": self.live_broker is not None, "audit_intact": self.audit.verify()}

@@ -14,7 +14,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[3]          # agentic-indian-trading/
 STATE = ROOT / "data" / "rotation_paper.json"
-UNIVERSE = ROOT.parent / "universe.txt"
+UNIVERSE = ROOT / "universe" / "universe.txt"
 TOP_N, LOOKBACK, SKIP, COST_PER_SIDE, START_CAPITAL = 10, 252, 21, 0.0015, 50_000.0
 _lock = threading.Lock()
 

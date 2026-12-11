@@ -108,12 +108,17 @@ class OptPos:
 class OptionsPaper:
     def __init__(self, vix_fn: Callable[[], float], bars_fn: Callable[[str], pd.DataFrame], spot_fn: Callable[[str], float], cfg: Optional[dict] = None):
         self.vix_fn, self.bars_fn, self.spot_fn = vix_fn, bars_fn, spot_fn
-        self.cfg = {**DEFAULTS, **(cfg or {})}
+        self._cfg_src = cfg                      # None, a dict of overrides, or a callable returning the live settings (TradingConfig.options_view)
         self.desk_gate: Optional[Callable[[str, str], tuple]] = None      # (index, "UP"/"DOWN") -> (ok, why)
         self.watch: Dict[str, Dict[str, Any]] = {}
         self.last_boundary: Optional[datetime] = None
         self.log: List[str] = []
         self.state = self._load()
+
+    @property
+    def cfg(self) -> Dict[str, Any]:
+        src = self._cfg_src() if callable(self._cfg_src) else (self._cfg_src or {})
+        return {**DEFAULTS, **src}
 
     # ---- persistence
     def _load(self) -> Dict[str, Any]:

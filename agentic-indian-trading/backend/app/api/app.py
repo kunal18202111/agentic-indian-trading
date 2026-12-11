@@ -230,7 +230,7 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
 
     desk = Desk(opt_bars, desk_daily, desk_vix, lambda: radar_state["result"],
                 lambda syms: system.news_agent.assess(syms, datetime.now(timezone.utc)), desk_market_news,
-                options.cfg["max_loss_rs"], options.cfg["stop_pct"])
+                lambda: (options.cfg["max_loss_rs"], options.cfg["stop_pct"]))
     options.desk_gate = lambda idx, d: desk.allows(d, "option", index=idx) if system.cfg.config.desk_gate else (True, "desk gate off")
     system.decision_agent.desk_gate = lambda d: desk.allows(d, "stock")
 
@@ -324,7 +324,7 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
         return {"status": "ok" if ok_db else "degraded", "database": ok_db, "mode": system.modes.mode,
                 "kill_switch": system.kill.engaged, "runner": runner.running, "last_cycle_age_s": age,
                 "data_source": system.md.source, "simulated_data": system.md.simulated,
-                "broker_connected": system.zerodha is not None, "audit_intact": system.audit.verify(),
+                "broker_connected": system.live_broker is not None, "audit_intact": system.audit.verify(),
                 "agents_in_error": [a.name for a in system.agents if a.status == "ERROR"]}
 
     @app.get("/metrics")
@@ -724,17 +724,17 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
             ticker.start([inst.token(s) for s in wl])
         except Exception as e:
             log.warning("websocket not started: %s", e)
-        system.zerodha = ZerodhaBroker(client, inst, ticker)
-        prof = system.zerodha.profile()
+        system.live_broker = ZerodhaBroker(client, inst, ticker)
+        prof = system.live_broker.profile()
         system.audit.record("zerodha_connected", {"user_id": prof.get("user_id"), "instruments": n})
         return {"user_id": prof.get("user_id"), "instruments": n, "websocket": bool(ticker)}
 
     @app.get("/api/broker/status")
     def broker_status():
-        return {"configured": zauth.configured, "connected": system.zerodha is not None,
-                "broker": getattr(system.zerodha, "name", None), "groww_configured": bool(settings.groww_api_key),
+        return {"configured": zauth.configured, "connected": system.live_broker is not None,
+                "broker": getattr(system.live_broker, "name", None), "primary_broker": settings.primary_broker, "groww_configured": bool(settings.groww_api_key),
                 "token_valid_today": store.load() is not None,
-                "websocket_healthy": bool(system.zerodha and system.zerodha.ticker and system.zerodha.ticker.healthy()),
+                "websocket_healthy": bool(system.live_broker and system.live_broker.ticker and system.live_broker.ticker.healthy()),
                 "static_ip_note": "Orders from the API must come from the static IP registered with Zerodha."}
 
     @app.post("/api/broker/groww/connect", dependencies=[Depends(owner)])
@@ -780,9 +780,9 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
 
     @app.post("/api/broker/zerodha/disconnect", dependencies=[Depends(owner)])
     def zerodha_disconnect():
-        if system.zerodha and system.zerodha.ticker:
-            system.zerodha.ticker.stop()
-        system.zerodha = None
+        if system.live_broker and system.live_broker.ticker:
+            system.live_broker.ticker.stop()
+        system.live_broker = None
         system.modes.force_research("broker disconnected")
         store.clear()
         return {"connected": False}

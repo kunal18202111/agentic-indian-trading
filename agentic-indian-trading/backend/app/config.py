@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import time
 from pathlib import Path
 from functools import lru_cache
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -31,6 +31,7 @@ class Settings(BaseSettings):
 
     database_url: str = f"sqlite:///{ROOT}/data/trading.db"
     redis_url: Optional[str] = None
+    primary_broker: str = "groww"                 # the one live adapter to develop and test first; Kite stays an optional second adapter
     groww_api_key: Optional[str] = None
     groww_api_secret: Optional[str] = None
     groww_totp_secret: Optional[str] = None
@@ -111,12 +112,30 @@ class TradingConfig(BaseModel):
         "AXISBANK", "KOTAKBANK", "MARUTI", "SUNPHARMA", "TITAN", "ONGC", "NTPC", "TATASTEEL",
         "BAJFINANCE", "HCLTECH", "WIPRO"])
 
+    # --- index options (paper only, model priced). One config source: these used to live in a private dict in options/paper.py ---
+    opt_enabled_indices: List[str] = Field(default_factory=lambda: ["NIFTY", "BANKNIFTY"])
+    opt_observe_cycles: int = Field(3, ge=1)
+    opt_stop_pct: float = Field(25.0, gt=0, lt=100)
+    opt_target_pct: float = Field(50.0, gt=0)
+    opt_max_loss_rs: float = Field(3500.0, gt=0)
+    opt_max_trades_per_day: int = Field(2, ge=1)
+    opt_daily_loss_rs: float = Field(3500.0, gt=0)
+    opt_entry_after: str = "09:45"
+    opt_entry_before: str = "14:00"
+    opt_square_off: str = "15:10"
+    opt_half_spread_pct: float = Field(0.6, ge=0)
+    opt_min_half_spread: float = Field(0.30, ge=0)
+
+    def options_view(self) -> Dict[str, Any]:
+        """The options module's settings, keyed the way it reads them (prefix stripped)."""
+        return {k[4:]: v for k, v in self.model_dump().items() if k.startswith("opt_")}
+
     # --- live-trading gate: paper validation requirements ---
     paper_min_days: int = 10
     paper_min_trades: int = 30
     paper_min_profit_factor: float = 1.1
 
-    @field_validator("first_entry_after", "no_new_entries_after", "square_off_time")
+    @field_validator("first_entry_after", "no_new_entries_after", "square_off_time", "opt_entry_after", "opt_entry_before", "opt_square_off")
     @classmethod
     def _hhmm(cls, v: str) -> str:
         h, m = v.split(":")
