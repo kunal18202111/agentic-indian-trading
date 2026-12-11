@@ -17,9 +17,19 @@ services:
       DATABASE_URL: postgresql+psycopg://trading:trading@postgres:5432/trading
       REDIS_URL: redis://redis:6379/0
       SECRETS_DIR: /secrets
-    volumes: [../.secrets:/secrets]
+    volumes: [../.secrets:/secrets, appdata:/srv/ait/data]
     depends_on: { postgres: { condition: service_healthy }, redis: { condition: service_started } }
     ports: ["127.0.0.1:8000:8000"]
+    restart: unless-stopped
+  # Read-only market-data recorder: separate container so a trading-app crash never loses data. Start with: --profile recorder
+  eqrecorder:
+    profiles: ["recorder"]
+    build: { context: .., dockerfile: backend/Dockerfile }
+    command: ["python", "scripts/record_equity.py"]
+    env_file: ../.env
+    environment: { SECRETS_DIR: /secrets }
+    volumes: [../.secrets:/secrets, appdata:/srv/ait/data]
+    restart: unless-stopped
   frontend:
     build: { context: .., dockerfile: frontend/Dockerfile }
     ports: ["127.0.0.1:3000:3000"]
@@ -38,4 +48,4 @@ services:
     environment: { PGPASSWORD: trading }
     volumes: [../backups:/backups]
     depends_on: { postgres: { condition: service_healthy } }
-volumes: { pgdata: {} }
+volumes: { pgdata: {}, appdata: {} }
