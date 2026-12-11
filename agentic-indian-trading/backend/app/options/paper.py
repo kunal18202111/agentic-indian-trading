@@ -27,7 +27,7 @@ STATE = ROOT / "data" / "options_paper.json"
 _lock = threading.Lock()
 
 # name -> index name, lot size, strike step, expiry weekday (0=Mon), weekly?, IV multiplier vs India VIX
-SPECS = {"NIFTY": {"index": "NIFTY 50", "lot": 75, "step": 50, "expiry_weekday": 1, "weekly": True, "iv_mult": 1.0},
+SPECS = {"NIFTY": {"index": "NIFTY 50", "lot": 65, "step": 50, "expiry_weekday": 1, "weekly": True, "iv_mult": 1.0},
          "BANKNIFTY": {"index": "BANK NIFTY", "lot": 30, "step": 100, "expiry_weekday": 1, "weekly": False, "iv_mult": 1.15}}
 RISK_FREE = 0.065
 DEFAULTS = {"enabled_indices": ["NIFTY", "BANKNIFTY"], "observe_cycles": 3, "stop_pct": 25.0, "target_pct": 50.0,

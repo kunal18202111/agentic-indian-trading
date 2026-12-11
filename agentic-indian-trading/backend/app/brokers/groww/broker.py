@@ -1,4 +1,4 @@
-"""Groww Trade API implementation of the Broker interface (intraday MIS cash equity only).
+"""Groww Trade API implementation of the Broker interface (intraday MIS cash equity, plus NSE F&O when an instrument master is attached).
 
 Credentials come from the environment (GROWW_API_KEY + GROWW_TOTP_SECRET or GROWW_API_SECRET) - never from code.
 Order placement is NEVER retried: any transport failure raises UncertainOrder and the caller reconciles through the
@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional
 from zoneinfo import ZoneInfo
 
 from ...trading.types import Quote
+from .fno import validate_order, parse_chain, margin_required, Chain
 from ..base import (Broker, BrokerError, BrokerOrder, BrokerPosition, OrderRejected, OrderRequest, RateLimited,
                     SessionExpired, UncertainOrder)
 
@@ -133,9 +134,28 @@ class GrowwBroker(Broker):
     name = "groww"
     is_live = True
 
-    def __init__(self, client: GrowwClient):
+    def __init__(self, client: GrowwClient, master: Any = None, fno_product: str = "MIS"):
         self.c = client
         self.g = client.g
+        self.master = master                      # InstrumentMaster -> enables F&O routing; None = cash equity only
+        self.fno_product = fno_product            # "MIS" or "NRML"; proven with the read-only margin API before any order
+        self._seg_of: Dict[str, str] = {}         # broker order id -> segment it was placed in
+
+    # ---- segment routing ----
+    def _is_fno(self, symbol: str) -> bool:
+        return self.master is not None and self.master.is_fno(symbol)
+
+    def _seg(self, symbol: str) -> str:
+        return self.g.SEGMENT_FNO if self._is_fno(symbol) else self.g.SEGMENT_CASH
+
+    def _product(self, symbol: str) -> str:
+        return getattr(self.g, "PRODUCT_" + self.fno_product) if self._is_fno(symbol) else self.g.PRODUCT_MIS
+
+    def _segs(self) -> List[str]:
+        return [self.g.SEGMENT_CASH] + ([self.g.SEGMENT_FNO] if self.master is not None else [])
+
+    def _order_seg(self, order_id: str) -> str:
+        return self._seg_of.get(order_id, self.g.SEGMENT_CASH)
 
     # ---- account ----
     def profile(self) -> Dict[str, Any]:
@@ -175,11 +195,19 @@ class GrowwBroker(Broker):
         if req.product != "MIS":
             raise OrderRejected("only MIS (intraday) is allowed")
         g = self.g
+        seg = self._seg(req.symbol)
+        if self._is_fno(req.symbol):
+            ins = self.master.get(req.symbol)
+            why = validate_order(ins, req.side, req.qty, req.price)
+            if why:
+                raise OrderRejected(why)
+            if req.order_type == "MARKET":
+                raise OrderRejected("market orders are not allowed on options (illiquid books); use a marketable LIMIT")
         if req.order_type not in _TYPE:
             raise OrderRejected(f"unsupported order type {req.order_type}")
         kw: Dict[str, Any] = dict(
             trading_symbol=req.symbol, quantity=req.qty, validity=g.VALIDITY_DAY, exchange=g.EXCHANGE_NSE,
-            segment=g.SEGMENT_CASH, product=g.PRODUCT_MIS, order_type=getattr(g, _TYPE[req.order_type]),
+            segment=seg, product=self._product(req.symbol), order_type=getattr(g, _TYPE[req.order_type]),
             transaction_type=g.TRANSACTION_TYPE_BUY if req.side == "BUY" else g.TRANSACTION_TYPE_SELL,
             order_reference_id=clean_tag(req.tag) if req.tag else None)
         if req.price is not None:
@@ -190,11 +218,12 @@ class GrowwBroker(Broker):
         oid = _first(r, "groww_order_id")
         if not oid:
             raise UncertainOrder(f"place_order returned no order id: {r}")
+        self._seg_of[str(oid)] = seg
         return str(oid)
 
     def modify_order(self, order_id, price=None, trigger_price=None, qty=None) -> str:
         cur = self.get_order(order_id)
-        kw: Dict[str, Any] = dict(groww_order_id=order_id, segment=self.g.SEGMENT_CASH,
+        kw: Dict[str, Any] = dict(groww_order_id=order_id, segment=self._order_seg(order_id),
                                   order_type=getattr(self.g, _TYPE.get(cur.order_type.replace("_", "-"), "ORDER_TYPE_LIMIT")),
                                   quantity=qty or cur.qty)
         if price is not None: kw["price"] = price
@@ -203,23 +232,28 @@ class GrowwBroker(Broker):
         return order_id
 
     def cancel_order(self, order_id: str) -> None:
-        self.c.write("cancel_order", groww_order_id=order_id, segment=self.g.SEGMENT_CASH)
+        self.c.write("cancel_order", groww_order_id=order_id, segment=self._order_seg(order_id))
 
     def get_order(self, order_id: str) -> BrokerOrder:
-        d = self.c.read("get_order_detail", segment=self.g.SEGMENT_CASH, groww_order_id=order_id)
+        d = self.c.read("get_order_detail", segment=self._order_seg(order_id), groww_order_id=order_id)
         if not d:
             raise OrderRejected(f"order {order_id} not found")
         return to_order(d)
 
     def orders(self) -> List[BrokerOrder]:
-        out, page = [], 0
-        while page < 10:
-            r = self.c.read("get_order_list", page=page, page_size=50, segment=self.g.SEGMENT_CASH)
-            rows = _first(r, "order_list", "orders", default=[]) or []
-            out += [to_order(x) for x in rows]
-            if len(rows) < 50:
-                break
-            page += 1
+        out = []
+        for seg in self._segs():
+            page = 0
+            while page < 10:
+                r = self.c.read("get_order_list", page=page, page_size=50, segment=seg)
+                rows = _first(r, "order_list", "orders", default=[]) or []
+                for x in rows:
+                    o = to_order(x)
+                    self._seg_of[o.order_id] = seg
+                    out.append(o)
+                if len(rows) < 50:
+                    break
+                page += 1
         return out
 
     def find_by_tag(self, tag: str) -> Optional[BrokerOrder]:
@@ -234,16 +268,18 @@ class GrowwBroker(Broker):
         for o in self.orders():
             if o.filled_qty:
                 try:
-                    r = self.c.read("get_trade_list_for_order", groww_order_id=o.order_id, segment=self.g.SEGMENT_CASH)
+                    r = self.c.read("get_trade_list_for_order", groww_order_id=o.order_id, segment=self._order_seg(o.order_id))
                     res += _first(r, "trade_list", "trades", default=[]) or []
                 except BrokerError:
                     continue
         return res
 
     def positions(self) -> List[BrokerPosition]:
-        r = self.c.read("get_positions_for_user", segment=self.g.SEGMENT_CASH)
         out = []
-        for p in _first(r, "positions", default=[]) or []:
+        rows: List[Any] = []
+        for seg in self._segs():
+            rows += _first(self.c.read("get_positions_for_user", segment=seg), "positions", default=[]) or []
+        for p in rows:
             q = int(_first(p, "quantity", "net_quantity", default=0) or 0)
             if q:
                 out.append(BrokerPosition(str(_first(p, "trading_symbol", "symbol")), q,
@@ -275,8 +311,12 @@ class GrowwBroker(Broker):
         if target is None:                                        # an OCO needs both legs; a lone stop is a plain SL order
             return super().place_protection(symbol, side, qty, stop, None, tag)
         signed = -qty if side == "BUY" else qty                   # net position: a long is +qty, a short is -qty
-        r = self.c.write("create_smart_order", smart_order_type=g.SMART_ORDER_TYPE_OCO, segment=g.SEGMENT_CASH, trading_symbol=symbol,
-                         quantity=qty, product_type=g.PRODUCT_MIS, exchange=g.EXCHANGE_NSE, duration=g.VALIDITY_DAY,
+        if self._is_fno(symbol):
+            why = validate_order(self.master.get(symbol), side, qty, None)
+            if why:
+                raise OrderRejected(why)
+        r = self.c.write("create_smart_order", smart_order_type=g.SMART_ORDER_TYPE_OCO, segment=self._seg(symbol), trading_symbol=symbol,
+                         quantity=qty, product_type=self._product(symbol), exchange=g.EXCHANGE_NSE, duration=g.VALIDITY_DAY,
                          reference_id=clean_tag(tag) if tag else None, net_position_quantity=signed,
                          transaction_type=g.TRANSACTION_TYPE_BUY if side == "BUY" else g.TRANSACTION_TYPE_SELL,
                          **self._oco_legs(side, stop, target))
@@ -284,7 +324,9 @@ class GrowwBroker(Broker):
         if not sid:
             raise UncertainOrder(f"create_smart_order returned no smart_order_id: {r}")
         sid = str(sid)
-        return sid if sid.startswith(self.OCO_PREFIX) else self.OCO_PREFIX + sid
+        pid = sid if sid.startswith(self.OCO_PREFIX) else self.OCO_PREFIX + sid
+        self._seg_of[pid] = self._seg(symbol)
+        return pid
 
     def _raw_id(self, pid: str) -> str:
         return pid[len(self.OCO_PREFIX):] if pid.startswith(self.OCO_PREFIX) and not pid.startswith(self.OCO_PREFIX + self.OCO_PREFIX) else pid
@@ -294,7 +336,7 @@ class GrowwBroker(Broker):
         if not pid.startswith(self.OCO_PREFIX):
             return super().modify_protection(pid, stop, target, side)
         g = self.g
-        cur = self.c.read("get_smart_order", segment=g.SEGMENT_CASH, smart_order_type=g.SMART_ORDER_TYPE_OCO, smart_order_id=self._raw_id(pid))
+        cur = self.c.read("get_smart_order", segment=self._order_seg(pid), smart_order_type=g.SMART_ORDER_TYPE_OCO, smart_order_id=self._raw_id(pid))
         try:
             kw: Dict[str, Any] = {}
             if stop is not None:
@@ -303,7 +345,7 @@ class GrowwBroker(Broker):
             if target is not None:
                 kw["target"] = {"trigger_price": f"{target:.2f}", "order_type": g.ORDER_TYPE_LIMIT, "price": f"{target:.2f}"}
             self.c.write("modify_smart_order", smart_order_id=self._raw_id(pid), smart_order_type=g.SMART_ORDER_TYPE_OCO,
-                         segment=g.SEGMENT_CASH, **kw)
+                         segment=self._order_seg(pid), **kw)
             return pid
         except (OrderRejected, UncertainOrder, BrokerError):
             if self._oco_state(cur) != "ACTIVE":                  # already triggered/finished: do not recreate
@@ -318,7 +360,7 @@ class GrowwBroker(Broker):
         if not pid.startswith(self.OCO_PREFIX):
             return super().cancel_protection(pid)
         g = self.g
-        self.c.write("cancel_smart_order", segment=g.SEGMENT_CASH, smart_order_type=g.SMART_ORDER_TYPE_OCO, smart_order_id=self._raw_id(pid))
+        self.c.write("cancel_smart_order", segment=self._order_seg(pid), smart_order_type=g.SMART_ORDER_TYPE_OCO, smart_order_id=self._raw_id(pid))
 
     @staticmethod
     def _oco_state(r: Dict[str, Any]) -> str:
@@ -328,7 +370,7 @@ class GrowwBroker(Broker):
         if not pid.startswith(self.OCO_PREFIX):
             return super().get_protection(pid)
         g = self.g
-        r = self.c.read("get_smart_order", segment=g.SEGMENT_CASH, smart_order_type=g.SMART_ORDER_TYPE_OCO, smart_order_id=self._raw_id(pid))
+        r = self.c.read("get_smart_order", segment=self._order_seg(pid), smart_order_type=g.SMART_ORDER_TYPE_OCO, smart_order_id=self._raw_id(pid))
         st = self._oco_state(r)
         symbol = str(_first(r, "trading_symbol", default=""))
         side = str(_first(r, "transaction_type", default="")).upper()
@@ -350,3 +392,61 @@ class GrowwBroker(Broker):
                     break
                 fq += take; notional += take * o.avg_price
         return fq, (notional / fq if fq else 0.0)
+
+    # ---- F&O: entitlement, option chain, margin ----
+    def fno_ready(self) -> List[str]:
+        """Reasons F&O trading cannot work on this account right now (empty list = ready). Fails closed."""
+        why: List[str] = []
+        if self.master is None or len(self.master) == 0:
+            return ["instrument master not loaded"]
+        p = self.c.read("get_user_profile")
+        if "FNO" not in [x.upper() for x in p.get("active_segments", [])]:
+            why.append(f"F&O segment not active on the Groww account (active: {p.get('active_segments')})")
+        try:
+            exp = self.master.expiries("NIFTY")
+            if not exp:
+                why.append("no NIFTY expiries in the instrument master")
+            else:
+                parse_chain(self.c.read("get_option_chain", exchange=self.g.EXCHANGE_NSE, underlying="NIFTY", expiry_date=exp[0].isoformat()),
+                            "NIFTY", exp[0].isoformat())
+        except BrokerError as e:
+            why.append(f"option chain / Greeks not available (needs the paid Groww data plan?): {e}")
+        return why
+
+    def option_chain(self, underlying: str, expiry: str) -> Chain:
+        raw = self.c.read("get_option_chain", exchange=self.g.EXCHANGE_NSE, underlying=underlying, expiry_date=expiry)
+        ch = parse_chain(raw, underlying, expiry)
+        for c in ch.contracts:                               # Groww symbols are authoritative; fill gaps from the master
+            if not c.symbol and self.master is not None:
+                from datetime import date as _d
+                ins = self.master.find(underlying, _d.fromisoformat(expiry), c.strike, c.kind)
+                c.symbol = ins.symbol if ins else ""
+        return ch
+
+    def quote_options(self, symbols: List[str]) -> Dict[str, Quote]:
+        out: Dict[str, Quote] = {}
+        now = datetime.now(IST)
+        for i in range(0, len(symbols), 50):
+            chunk = symbols[i:i + 50]
+            r = self.c.read("get_ltp", exchange_trading_symbols=tuple(f"NSE_{s}" for s in chunk), segment=self.g.SEGMENT_FNO)
+            for s in chunk:
+                v = r.get(f"NSE_{s}")
+                if v is not None:
+                    out[s] = Quote(s, float(v["ltp"] if isinstance(v, dict) else v), now, source="groww")
+        return out
+
+    def margin_check(self, legs: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """Ask Groww what these orders need (read-only; places nothing). legs: [{symbol, side, qty, price, order_type}].
+        Returns {ok, required, available, reason}. Fails closed when the response cannot be understood."""
+        g = self.g
+        orders = [dict(trading_symbol=l["symbol"], transaction_type=g.TRANSACTION_TYPE_BUY if l["side"] == "BUY" else g.TRANSACTION_TYPE_SELL,
+                       quantity=l["qty"], price=l.get("price") or 0, order_type=getattr(g, _TYPE[l.get("order_type", "LIMIT")]),
+                       product=self._product(l["symbol"]), exchange=g.EXCHANGE_NSE) for l in legs]
+        try:
+            need = margin_required(self.c.read("get_order_margin_details", segment=g.SEGMENT_FNO, orders=orders))
+        except BrokerError as e:
+            return {"ok": False, "required": None, "available": None, "reason": f"margin API refused: {e}"}
+        have = self.funds()
+        if need is None:
+            return {"ok": False, "required": None, "available": have, "reason": "margin response not understood - refusing"}
+        return {"ok": need <= have, "required": need, "available": have, "reason": "" if need <= have else "insufficient margin"}
