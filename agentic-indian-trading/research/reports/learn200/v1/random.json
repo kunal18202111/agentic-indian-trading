@@ -1,0 +1,54 @@
+{
+ "mode": "random",
+ "summary": {
+  "trades": 159,
+  "wins": 23,
+  "losses": 136,
+  "win_rate_pct": 14.5,
+  "win_rate_95ci": [
+   9.0,
+   19.9
+  ],
+  "net_pnl": -4036.26,
+  "return_pct_on_capital": -8.07,
+  "profit_factor": 0.32,
+  "expectancy_per_trade": -25.39,
+  "expectancy_95ci": [
+   -36.6,
+   -13.4
+  ],
+  "avg_win": 81.3,
+  "avg_loss": -43.43,
+  "charges": 2381.55,
+  "by_50": [
+   {
+    "trades": "1-50",
+    "win_rate": 18.0,
+    "net": -1589.91
+   },
+   {
+    "trades": "51-100",
+    "win_rate": 10.0,
+    "net": -1629.02
+   },
+   {
+    "trades": "101-150",
+    "win_rate": 18.0,
+    "net": -383.11
+   },
+   {
+    "trades": "151-200",
+    "win_rate": 0.0,
+    "net": -434.22
+   }
+  ],
+  "span": [
+   "2026-09-11 12:30:00+05:30",
+   "2026-10-19 14:25:00+05:30"
+  ]
+ },
+ "total_trades_available": 159,
+ "blocked_signals": 0,
+ "rules_learned": [],
+ "loss_postmortems": []
+}

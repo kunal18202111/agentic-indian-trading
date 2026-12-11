@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.kunal.stockagent</string>
+  <key>ProgramArguments</key><array>
+    <string>/Users/kunalkaushal/Downloads/stock_agent/deploy/run_agent.sh</string>
+    <string>--paper</string>   <!-- change to --live only after the go-live checklist -->
+  </array>
+  <key>EnvironmentVariables</key><dict>
+    <key>GROWW_API_KEY</key><string>FILL_ME</string>
+    <key>GROWW_API_SECRET</key><string>FILL_ME</string>
+    <!-- for --live also add GROWW_LIVE=1 and GROWW_ACCEPT="I ACCEPT REAL ORDERS" -->
+  </dict>
+  <key>StartCalendarInterval</key><array>
+    <dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>9</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Weekday</key><integer>2</integer><key>Hour</key><integer>9</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Weekday</key><integer>3</integer><key>Hour</key><integer>9</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Weekday</key><integer>4</integer><key>Hour</key><integer>9</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Weekday</key><integer>5</integer><key>Hour</key><integer>9</integer><key>Minute</key><integer>0</integer></dict>
+  </array>
+  <key>StandardOutPath</key><string>/Users/kunalkaushal/Downloads/stock_agent/logs/agent.out.log</string>
+  <key>StandardErrorPath</key><string>/Users/kunalkaushal/Downloads/stock_agent/logs/agent.err.log</string>
+</dict></plist>

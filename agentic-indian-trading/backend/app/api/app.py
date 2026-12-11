@@ -1,0 +1,834 @@
+"""FastAPI application. Sensitive actions need the owner PIN (X-Owner-Pin header). The emergency stop does not."""
+from __future__ import annotations
+
+import asyncio
+import hmac
+import logging
+import os
+import threading
+import time
+import uuid
+from contextlib import asynccontextmanager
+from dataclasses import asdict
+from datetime import datetime, timezone
+from typing import Any, Dict, Optional
+from zoneinfo import ZoneInfo
+
+import pandas as pd
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+from sqlalchemy import select
+
+from ..backtesting.validation import store_validation, validate
+from ..brokers.zerodha.zerodha_auth import TokenStore, ZerodhaAuth
+from ..brokers.zerodha.zerodha_client import ZerodhaClient
+from ..brokers.zerodha.zerodha_instruments import InstrumentMaster
+from ..brokers.zerodha.zerodha_websocket import ZerodhaTicker
+from ..brokers.zerodha.broker import ZerodhaBroker
+from ..brokers.groww.broker import GrowwBroker, GrowwClient, login as groww_login
+from ..compliance.preflight import ATTESTATIONS
+from ..config import Settings, get_settings
+from ..database.models import (AgentEventRow, DecisionRow, EquityRow, OrderRow, SignalRow, StrategyStateRow, TradeRow)
+from ..market_data.providers import MarketData
+from ..notifications.notifier import Notifier
+from ..strategies.library import default_strategies
+from ..trading.runner import Runner
+from ..trading.system import TradingSystem
+
+log = logging.getLogger("api")
+IST = ZoneInfo("Asia/Kolkata")
+
+
+class DemoReq(BaseModel):
+    symbol: str
+    qty: int = 10
+    stop: Optional[float] = None         # analysis-based levels; default is the tight demo 0.3% / 0.5%
+    target: Optional[float] = None
+    note: str = ""
+
+
+class OptReq(BaseModel):
+    index: str = "NIFTY"
+    kind: str                       # CE or PE
+    strike: Optional[float] = None  # default: at the money
+    note: str = ""
+
+
+class ModeReq(BaseModel):
+    mode: str
+    confirm: Optional[str] = None
+
+
+class AttestReq(BaseModel):
+    name: str
+    note: str = ""
+
+
+class KillReq(BaseModel):
+    flatten: bool = False
+
+
+def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settings] = None, run_background: bool = True,
+               notifier: Optional[Notifier] = None) -> FastAPI:
+    settings = settings or get_settings()
+    system = system or TradingSystem(settings)
+    notifier = notifier or Notifier(settings.telegram_bot_token, settings.telegram_chat_id, desktop=run_background)
+    runner = Runner(system, notifier)
+    jobs: Dict[str, Dict[str, Any]] = {}
+    cache: Dict[str, tuple[float, Any]] = {}
+
+    # Display-only price board: refreshed every PRICE_SECS for open positions + the first watchlist names. It NEVER feeds
+    # entries, exits or risk (those use their own data paths), so it cannot change trading behaviour.
+    board: Dict[str, Any] = {"prices": {}, "at": None, "indices": {}, "movers": []}
+    PRICE_SECS = 15
+    LIVE_SECS = 2          # board cadence while Groww live quotes are answering (indices + open positions)
+
+    from ..market_data.groww_live import GrowwLive
+    def _groww_api():
+        if not settings.groww_api_key:
+            raise RuntimeError("GROWW_API_KEY not set")
+        return groww_login(settings.groww_api_key, settings.groww_totp_secret or "", settings.groww_api_secret or "")
+    # live feed: Angel One SmartAPI (free) when configured, else Groww (needs its paid data plan).
+    glive = getattr(system, "live_feed", None) or GrowwLive(_groww_api)
+    system.live_feed = glive
+    feed_name = getattr(glive, "source", "live")
+    regime_at = {"t": 0.0}
+
+    IDX_NAMES = ["NIFTY 50", "SENSEX", "BANK NIFTY", "INDIA VIX", "NIFTY IT", "NIFTY AUTO", "NIFTY PHARMA", "NIFTY FMCG", "NIFTY METAL"]
+
+    def overlay_live():
+        """Indices + positions (+ watchlist when the feed can batch it) from the live feed. Same prices and day-change%
+        (vs previous close) as the broker app. Display only: never feeds entries, exits or risk."""
+        import time as _t
+        cfg = system.cfg.config
+        snaps = glive.index_snaps(IDX_NAMES)
+        for n, sn in snaps.items():
+            board["indices"][n] = {"last": round(sn.last, 2), "change_pct": round(sn.change_pct or 0.0, 2),
+                                   "as_of": sn.ts.isoformat(), "prev_close": round(sn.prev_close, 2) if sn.prev_close else None,
+                                   "source": sn.source}
+        syms = list(dict.fromkeys(list(system.pm.positions) + list(cfg.watchlist)))
+        stocks = glive.stock_snaps(syms) if syms else {}
+        prev = board["prices"]
+        for k, sn in stocks.items():
+            old = prev.get(k, {})
+            board["prices"][k] = {"ltp": round(sn.last, 2), "ts": sn.ts.isoformat(), "chg": round(sn.change_pct or 0.0, 2),
+                                  "src": sn.source,
+                                  "dir": (0 if "ltp" not in old else (1 if sn.last > old["ltp"] else -1 if sn.last < old["ltp"] else old.get("dir", 0)))}
+        if snaps or stocks:
+            board["at"] = datetime.now(IST).isoformat()
+        board["live"] = {"source": feed_name if snaps else "none", "ok": bool(snaps), "error": glive.last_error}
+        if snaps and _t.monotonic() - regime_at["t"] > 60:          # live regime (same classifier as the backtests), display only
+            regime_at["t"] = _t.monotonic()
+            try:
+                from ..backtesting.engine import regime_from_index
+                n5 = system.md.index_candles("NIFTY 50", "5m", 5)
+                wl = [v for k, v in board["prices"].items() if k in cfg.watchlist and "chg" in v]
+                breadth = sum(1 for v in wl if v["chg"] > 0) / len(wl) if wl else 0.5
+                ctx = regime_from_index(n5, n5.index[-1], breadth)
+                board["regime"] = {"regime": ctx.regime, "nifty_change_pct": round(getattr(ctx, "index_change_pct", 0.0), 2),
+                                   "breadth_pct": round(breadth * 100), "as_of": board["at"]}
+            except Exception:
+                log.exception("live regime failed")
+        return bool(snaps)
+
+    def refresh_board():
+        from ..trading.runner import market_open
+        now = datetime.now(IST)
+        if not market_open(now, system.cfg.config.holidays):
+            return
+        try:
+            if overlay_live():
+                return
+        except Exception:
+            log.exception("live feed overlay failed")
+        board["live"] = {"source": "none", "ok": False, "error": glive.last_error}
+        syms = list(dict.fromkeys(list(system.pm.positions) + list(system.cfg.config.watchlist)[:8]))
+        qs = system.quotes(syms)                      # live broker quotes (LIVE modes) or replay data; never a delayed feed
+        if qs:
+            prev = board["prices"]
+            board["prices"] = {k: {"ltp": round(q.ltp, 2), "ts": q.ts.isoformat(),
+                                   "dir": (0 if k not in prev else (1 if q.ltp > prev[k]["ltp"] else -1 if q.ltp < prev[k]["ltp"] else prev[k].get("dir", 0)))}
+                               for k, q in qs.items()}
+            board["at"] = datetime.now(IST).isoformat()
+
+    async def board_loop():
+        while True:
+            try:
+                await asyncio.to_thread(refresh_board)
+            except Exception:
+                log.exception("price board refresh failed")
+            await asyncio.sleep(LIVE_SECS if glive.recently_ok else PRICE_SECS)
+
+    # ---- PAPER-ONLY index options (model-priced; never places a real order)
+    from ..options.paper import OptionsPaper, SPECS as OPT_SPECS
+    _ocache: Dict[str, tuple] = {}
+
+    def _y(key: str, ttl: float, fn):
+        hit = _ocache.get(key)
+        if hit and time.time() - hit[0] < ttl:
+            return hit[1]
+        v = fn(); _ocache[key] = (time.time(), v); return v
+
+    OPT_IDX = {"NIFTY": "NIFTY 50", "BANKNIFTY": "BANK NIFTY"}
+
+    def opt_bars(name: str):
+        return _y("bars" + name, 20, lambda: system.md.index_candles(OPT_IDX[name], "5m", 5))
+
+    def idx_last(name: str, ttl: float = 20):
+        def go():
+            sn = glive.index_snaps([name]).get(name)
+            if sn:
+                return float(sn.last)
+            return float(system.md.index_candles(name, "5m", 1)["close"].iloc[-1])
+        return _y("last" + name, ttl, go)
+
+    options = OptionsPaper(lambda: idx_last("INDIA VIX", 60), opt_bars, lambda n: idx_last(OPT_IDX[n]))
+
+    def options_tick():
+        from ..trading.runner import market_open
+        now = datetime.now(IST)
+        if system.modes.mode == "PAPER" and not system.kill.engaged and market_open(now, system.cfg.config.holidays):
+            options.tick(now)
+
+    async def options_loop():
+        while True:
+            try:
+                await asyncio.wait_for(asyncio.to_thread(options_tick), timeout=100)
+            except Exception:
+                log.exception("options paper tick failed")
+            await asyncio.sleep(30)
+
+    # ---- trading desk: observes 09:15-09:45, locks a written plan, then gates what the engines may trade
+    from ..desk.plan import Desk, status as desk_status
+    from ..agents import news as _news
+
+    def desk_daily(name: str):
+        return _y("daily" + name, 1800, lambda: system.md.index_candles(OPT_IDX[name], "1d", 365)[["open", "high", "low", "close"]].dropna())
+
+    def desk_vix():
+        closes = _y("vixdaily", 1800, lambda: system.md.index_candles("INDIA VIX", "1d", 15)["close"].dropna())
+        now_ = idx_last("INDIA VIX", 60)
+        prev = float(closes.iloc[-2] if closes.index[-1].date() == datetime.now(IST).date() and len(closes) > 1 else closes.iloc[-1])
+        return now_, (now_ / prev - 1) * 100
+
+    def desk_market_news():
+        def go():
+            from dataclasses import asdict
+            seen, out = set(), []
+            now_utc = datetime.now(timezone.utc)
+            for q in ("Nifty Sensex stock market today India", "RBI Fed India economy markets", "India VIX Nifty outlook"):
+                try:
+                    for it in _news.parse_rss(_news.fetch_google_news(q), "MARKET", now_utc, max_age_h=18):
+                        if it.title not in seen:
+                            seen.add(it.title); out.append(asdict(it))
+                except Exception:
+                    continue
+            out.sort(key=lambda x: (not x["verified"], x["published"] or ""), reverse=False)
+            return out
+        return _y("marketnews", 600, go)
+
+    desk = Desk(opt_bars, desk_daily, desk_vix, lambda: radar_state["result"],
+                lambda syms: system.news_agent.assess(syms, datetime.now(timezone.utc)), desk_market_news,
+                options.cfg["max_loss_rs"], options.cfg["stop_pct"])
+    options.desk_gate = lambda idx, d: desk.allows(d, "option", index=idx) if system.cfg.config.desk_gate else (True, "desk gate off")
+    system.decision_agent.desk_gate = lambda d: desk.allows(d, "stock")
+
+    def desk_tick():
+        from ..trading.runner import market_open
+        now = datetime.now(IST)
+        if now.weekday() >= 5 or not (9 <= now.hour < 16):
+            return
+        last = desk.plan.get("as_of")
+        boundary = now.replace(minute=now.minute - now.minute % 5, second=0, microsecond=0)
+        if last and datetime.fromisoformat(last) >= boundary:
+            return
+        desk.refresh(now)
+
+    async def desk_loop():
+        while True:
+            try:
+                await asyncio.wait_for(asyncio.to_thread(desk_tick), timeout=150)
+            except Exception:
+                log.exception("trading desk refresh failed")
+            await asyncio.sleep(45)
+
+    radar_state: Dict[str, Any] = {"result": None, "error": None}
+    system.extra_symbols = []
+
+    def radar_tick():
+        from ..research import radar as rd
+        res = rd.scan(md=system.md)
+        radar_state["result"], radar_state["error"] = res, None
+        # long breakouts (and near-breakouts) join the next trading scan; the full pre-trade checks still apply to them
+        syms = [r["symbol"] for r in (res["breakout_up"] + [n for n in res["near"] if n["near"] == "UP"])][:12]
+        if system.cfg.config.strategies_enabled.get("breakdown_short"):
+            syms += [r["symbol"] for r in (res["breakdown"] + [n for n in res["near"] if n["near"] == "DOWN"])][:8]
+        system.extra_symbols = list(dict.fromkeys(syms))
+
+    async def radar_loop():
+        while True:
+            try:
+                await asyncio.wait_for(asyncio.to_thread(radar_tick), timeout=150)
+            except Exception as e:
+                radar_state["error"] = str(e)
+                log.exception("breakout radar failed")
+            await asyncio.sleep(120)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        btask = otask = rtask = dtask = None
+        if run_background:
+            runner.start()
+            btask = asyncio.create_task(board_loop())
+            otask = asyncio.create_task(options_loop())
+            rtask = asyncio.create_task(radar_loop())
+            dtask = asyncio.create_task(desk_loop())
+        yield
+        for t_ in (btask, otask, rtask, dtask):
+            if t_:
+                t_.cancel()
+        await runner.stop()
+
+    app = FastAPI(title="Agentic Indian Trading", version="1.0", lifespan=lifespan)
+    app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(",")],
+                       allow_methods=["*"], allow_headers=["*"])
+    app.state.system, app.state.runner = system, runner
+
+    def owner(x_owner_pin: Optional[str] = Header(default=None)) -> None:
+        if not settings.owner_pin:
+            raise HTTPException(403, "OWNER_PIN is not configured on the server; this action is disabled")
+        if not x_owner_pin or not hmac.compare_digest(settings.owner_pin.encode(), x_owner_pin.encode()):
+            system.audit.record("owner_auth_failed", {})
+            raise HTTPException(401, "owner PIN required")
+
+    def cached(key: str, ttl: float, fn):
+        hit = cache.get(key)
+        if hit and time.time() - hit[0] < ttl:
+            return hit[1]
+        val = fn()
+        cache[key] = (time.time(), val)
+        return val
+
+    # ------------------------------------------------------------------ health / status
+    @app.get("/api/health")
+    def health():
+        ok_db = True
+        try:
+            with system.db.session() as s:
+                s.execute(select(1))
+        except Exception:
+            ok_db = False
+        last = system.last_cycle.get("at")
+        age = (datetime.now(IST) - datetime.fromisoformat(last)).total_seconds() if last else None
+        return {"status": "ok" if ok_db else "degraded", "database": ok_db, "mode": system.modes.mode,
+                "kill_switch": system.kill.engaged, "runner": runner.running, "last_cycle_age_s": age,
+                "data_source": system.md.source, "simulated_data": system.md.simulated,
+                "broker_connected": system.zerodha is not None, "audit_intact": system.audit.verify(),
+                "agents_in_error": [a.name for a in system.agents if a.status == "ERROR"]}
+
+    @app.get("/metrics")
+    def metrics_endpoint():
+        from fastapi.responses import PlainTextResponse
+        from ..monitoring.metrics import render
+        return PlainTextResponse(render(system))
+
+    @app.get("/api/status")
+    def status():
+        return system.status()
+
+    # ------------------------------------------------------------------ config / mode / kill
+    @app.get("/api/config")
+    def get_config():
+        return system.cfg.config.model_dump()
+
+    @app.put("/api/config", dependencies=[Depends(owner)])
+    def put_config(changes: Dict[str, Any]):
+        try:
+            return system.cfg.update(changes).model_dump()
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+
+    @app.get("/api/mode")
+    def get_mode():
+        return {"mode": system.modes.mode, "modes": ["RESEARCH", "PAPER", "LIVE_MONITORING", "LIVE_AUTONOMOUS"]}
+
+    @app.post("/api/mode", dependencies=[Depends(owner)])
+    def set_mode(req: ModeReq):
+        try:
+            out = system.modes.set_mode(req.mode, pin=settings.owner_pin, confirm=req.confirm)   # PIN already verified by the dependency
+        except PermissionError as e:
+            raise HTTPException(403, str(e))
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        notifier.send("Mode changed", out["mode"], "warn")
+        return out
+
+    @app.post("/api/kill")
+    def kill(req: KillReq):
+        """Emergency stop: intentionally NOT behind the PIN so it can always be pressed."""
+        out = system.emergency_stop(flatten=req.flatten)
+        notifier.send("EMERGENCY STOP", str(out), "error")
+        return out
+
+    @app.post("/api/kill/release", dependencies=[Depends(owner)])
+    def kill_release():
+        system.kill.release()
+        system.pm.day_halted = False
+        system.audit.record("kill_released", {}, actor="owner")
+        return {"kill_switch": False, "mode": system.modes.mode, "note": "mode remains RESEARCH until you change it"}
+
+    # ------------------------------------------------------------------ compliance / live gate
+    @app.get("/api/compliance")
+    def compliance():
+        return {"checks": system.compliance.report(), "attestations": ATTESTATIONS}
+
+    @app.post("/api/compliance/attest", dependencies=[Depends(owner)])
+    def attest(req: AttestReq):
+        try:
+            system.compliance.attest(req.name, req.note)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        return {"checks": system.compliance.report()}
+
+    @app.post("/api/compliance/revoke", dependencies=[Depends(owner)])
+    def revoke(req: AttestReq):
+        system.compliance.revoke(req.name)
+        return {"checks": system.compliance.report()}
+
+    @app.get("/api/live-gate")
+    def live_gate():
+        return system.gate.report()
+
+    # ------------------------------------------------------------------ market / research
+    @app.get("/api/market")
+    def market():
+        def build():
+            out: Dict[str, Any] = {"source": system.md.source, "simulated": system.md.simulated, "indices": {}}
+            for name in ("NIFTY 50", "SENSEX", "BANK NIFTY", "INDIA VIX", "NIFTY IT", "NIFTY AUTO", "NIFTY PHARMA",
+                         "NIFTY FMCG", "NIFTY METAL"):
+                try:
+                    df = system.md.index_candles(name, "5m", 5)
+                    today_bars = df[df.index.date == df.index[-1].date()]
+                    before = df[df.index.date < df.index[-1].date()]
+                    base = float(before["close"].iloc[-1]) if len(before) else float(today_bars["open"].iloc[0])
+                    out["indices"][name] = {"last": round(float(df["close"].iloc[-1]), 2),
+                                            "change_pct": round((float(df["close"].iloc[-1]) / base - 1) * 100, 2),
+                                            "as_of": df.index[-1].isoformat(), "prev_close": round(base, 2),
+                                            "source": system.md.source}
+                except Exception as e:
+                    out["indices"][name] = {"available": False, "error": str(e)[:80]}
+            return out
+        data = cached("market", 30, build)
+        fresh = bool(board["at"]) and (datetime.now(IST) - datetime.fromisoformat(board["at"])).total_seconds() < 90
+        if fresh and board["indices"]:
+            data = {**data, "indices": {**data["indices"], **board["indices"]}}      # live 1-minute index levels
+        rv = {u["symbol"]: u.get("rvol") for u in system.scanner.universe}
+        uni = (sorted([{"symbol": k, "price": v["ltp"], "change_pct": v["chg"], "rvol": rv.get(k)} for k, v in board["prices"].items() if "chg" in v and k in system.cfg.config.watchlist],
+                      key=lambda x: -x["change_pct"]) if fresh else sorted(system.scanner.universe, key=lambda x: -x["change_pct"]))
+        adv = sum(1 for u in uni if u["change_pct"] > 0)
+        live = board.get("live") or {"source": system.md.source, "ok": False, "error": None}
+        return {**data, "feed": {**live, "age_s": (round((datetime.now(IST) - datetime.fromisoformat(board["at"])).total_seconds())
+                                                   if board["at"] else None)}, "gainers": uni[:5], "losers": uni[-5:][::-1],
+                "breadth": {"advancing": adv, "declining": len(uni) - adv, "universe": len(uni)},
+                "regime": (board.get("regime") or {}).get("regime") if fresh and board.get("regime") else system.last_cycle.get("regime"),
+                "regime_live": bool(fresh and board.get("regime")),
+                "notes": ([f"live: NIFTY {board['indices']['NIFTY 50']['change_pct']:+.2f}% today, {board['regime']['breadth_pct']}% of watchlist advancing"]
+                          if fresh and board.get("regime") and "NIFTY 50" in board["indices"] else []) + system.last_cycle.get("market_notes", [])}
+
+    @app.get("/api/options")
+    def options_view():
+        """PAPER-ONLY, model-priced index options module. Places no real orders."""
+        return {**options.snapshot(), "mode": system.modes.mode}
+
+    @app.get("/api/desk")
+    def desk_plan():
+        """The trading desk's plan: bias, levels, option contracts and triggers, stock ideas with news, headlines. Gate only; no orders."""
+        return {**(desk.plan or {"status": desk_status(datetime.now(IST)), "summary": "no plan yet: the desk refreshes every 5 minutes during market hours"}),
+                "gate_enabled": system.cfg.config.desk_gate}
+
+    @app.get("/api/radar")
+    def radar():
+        """Wide-universe breakout radar (up breakouts, breakdowns, near-breakouts). Ranking only; places no orders."""
+        return {**(radar_state["result"] or {"scanned": 0, "breakout_up": [], "breakdown": [], "near": []}),
+                "error": radar_state["error"], "feeding_trading_scan": system.extra_symbols}
+
+    @app.post("/api/options/manual", dependencies=[Depends(owner)])
+    def options_manual(req: OptReq):
+        """Owner-requested PAPER option entry (model-priced). Skips the 3-scan wait but keeps every risk limit."""
+        if system.modes.mode != "PAPER":
+            raise HTTPException(409, "manual option trades are PAPER mode only")
+        if system.kill.engaged:
+            raise HTTPException(409, "kill switch engaged")
+        r = options.manual_entry(req.index.upper(), req.kind.upper(), req.strike, req.note, datetime.now(IST))
+        if not r["ok"]:
+            raise HTTPException(409, r["why"])
+        return r
+
+    @app.get("/api/rotation")
+    def rotation():
+        """Monthly momentum shortlist + a VIRTUAL paper portfolio. Research only: places no orders, independent of the trading engine."""
+        from ..research import rotation as rot
+        def build():
+            px, nifty = rot.fetch_prices(rot.universe(), system.md)
+            return rot.update(px, nifty)
+        try:
+            return cached("rotation", 600, build)
+        except Exception as e:
+            raise HTTPException(502, f"rotation data unavailable: {type(e).__name__}: {str(e)[:120]}")
+
+    @app.get("/api/research")
+    def research():
+        lc = system.last_cycle
+        return {"as_of": lc.get("at"), "regime": lc.get("regime"), "candidates": lc.get("candidates", []),
+                "technical": system.last_tech, "news": system.last_news,
+                "rejected": system.scanner.rejected, "data_source": lc.get("data_source")}
+
+    @app.get("/api/candles/{symbol}")
+    def candles(symbol: str, bars: int = Query(150, le=500), interval: str = Query("5m", pattern="^(1m|5m|15m|1h)$")):
+        from ..strategies import indicators as ind
+        sym = symbol.upper()
+        days = {"1m": 3, "5m": 5, "15m": 12, "1h": 40}[interval]
+        try:
+            df = cached(f"c:{sym}:{interval}", 20, lambda: ind.add_all(system.md.candles(sym, interval, days)))
+        except Exception as e:
+            raise HTTPException(404, f"no data for {sym}: {str(e)[:80]}")
+        d = df.tail(bars)
+        keys = ("ema9", "ema20", "vwap", "rsi", "macd", "macd_sig", "macd_hist", "bb_up", "bb_lo")
+
+        def f(v):
+            return None if pd.isna(v) else round(float(v), 4)
+
+        rows = [{"time": int(ts.timestamp()), "open": float(r.open), "high": float(r.high), "low": float(r.low),
+                 "close": float(r.close), "volume": float(r.volume), **{k: f(getattr(r, k)) for k in keys}}
+                for ts, r in d.iterrows()]
+        sup, res = ind.pivots(df)
+        levels = {"support": sup, "resistance": res, "signal": None, "position": None}
+        with system.db.session() as s:
+            sig = s.scalars(select(SignalRow).where(SignalRow.symbol == sym).order_by(SignalRow.id.desc()).limit(1)).first()
+        if sig and sig.ts.date() == datetime.now(IST).date():
+            levels["signal"] = {"entry": sig.entry, "stop": sig.stop, "target": sig.target, "strategy": sig.strategy}
+        pos = system.pm.positions.get(sym)
+        if pos is not None:
+            levels["position"] = {"entry": pos.entry, "stop": pos.stop, "target": pos.target}
+        return {"symbol": sym, "interval": interval, "source": system.md.source, "simulated": system.md.simulated,
+                "bars": rows, "levels": levels}
+
+    # ------------------------------------------------------------------ manual PAPER demo trades (excluded from validation)
+    @app.post("/api/paper/demo-buy", dependencies=[Depends(owner)])
+    def demo_buy(req: DemoReq):
+        """Buy via the normal execution path (mode gate, kill switch, paper broker). PAPER mode only. Strategy 'manual_demo'
+        is excluded from the paper-validation statistics."""
+        from ..trading.types import RawSignal, RiskDecision, TradeProposal
+        if system.modes.mode != "PAPER":
+            raise HTTPException(409, "demo trades are PAPER mode only")
+        sym = req.symbol.upper()
+        if not 1 <= req.qty <= 200:
+            raise HTTPException(422, "qty must be 1-200")
+        if sym in system.pm.positions:
+            raise HTTPException(409, f"{sym} already has an open position")
+        q = system.quotes([sym]).get(sym)
+        if q is None:
+            raise HTTPException(404, f"no quote for {sym}")
+        now = datetime.now(IST)
+        stop = req.stop if req.stop is not None else round(q.ltp * 0.997, 2)
+        target = req.target if req.target is not None else round(q.ltp * 1.005, 2)
+        if not (0 < stop < q.ltp < target):
+            raise HTTPException(422, f"need stop < price ({q.ltp}) < target")
+        if (q.ltp - stop) / q.ltp * 100 > 2.0:
+            raise HTTPException(422, "stop is more than 2% away")
+        sig = RawSignal(sym, "manual_demo", q.ltp, stop, target, now.isoformat(),
+                        ["manual trade from the dashboard (not a strategy signal)" + (f": {req.note}" if req.note else "")])
+        prop = TradeProposal(sig, quote=q)
+        r = system.exec.enter(prop, RiskDecision(True, req.qty, ["manual demo"]), system.pm.state(now))
+        if r.filled_qty > 0:
+            system.pm.open_position(prop, r.filled_qty, r.avg_price, now)
+        return {"status": r.status, "filled": r.filled_qty, "avg_price": r.avg_price, "message": r.message,
+                "stop": sig.stop, "target": sig.target}
+
+    @app.post("/api/paper/sell/{symbol}", dependencies=[Depends(owner)])
+    def paper_sell(symbol: str):
+        if system.modes.mode != "PAPER":
+            raise HTTPException(409, "PAPER mode only")
+        pos = system.pm.positions.get(symbol.upper())
+        if pos is None:
+            raise HTTPException(404, "no such open position")
+        ok = system.pm._do_exit(pos, "manual sell (dashboard)", datetime.now(IST))
+        if ok:
+            system.pm.positions.pop(symbol.upper(), None)
+            system.pm._save()
+        return {"sold": ok}
+
+    @app.get("/api/signals")
+    def signals(limit: int = Query(100, le=500)):
+        with system.db.session() as s:
+            rows = s.scalars(select(SignalRow).order_by(SignalRow.id.desc()).limit(limit)).all()
+            dec = s.scalars(select(DecisionRow).order_by(DecisionRow.id.desc()).limit(limit)).all()
+        return {"signals": [{"ts": r.ts.isoformat(), "bar": r.bar_ts, "symbol": r.symbol, "strategy": r.strategy,
+                             "entry": r.entry, "stop": r.stop, "target": r.target, "reasons": r.reasons} for r in rows],
+                "decisions": [{"ts": r.ts.isoformat(), "symbol": r.symbol, "action": r.action, "strategy": r.strategy,
+                               "risk_approved": r.risk_approved, "risk_reasons": r.risk_reasons, **r.payload} for r in dec],
+                "last_cycle": system.last_cycle}
+
+    # ------------------------------------------------------------------ portfolio / orders / journal
+    @app.get("/api/positions")
+    def positions():
+        return {"mode": system.modes.mode, "positions": [p.to_dict() for p in system.pm.positions.values()],
+                "broker_positions": _broker_positions(system), "reconcile_issue": system.pm.last_reconcile_issue}
+
+    @app.get("/api/orders")
+    def orders(limit: int = Query(200, le=1000)):
+        with system.db.session() as s:
+            rows = s.scalars(select(OrderRow).order_by(OrderRow.id.desc()).limit(limit)).all()
+        return [{"id": r.id, "ts": r.ts.isoformat(), "mode": r.mode, "broker": r.broker, "broker_order_id": r.broker_order_id,
+                 "symbol": r.symbol, "side": r.side, "qty": r.qty, "type": r.order_type, "price": r.price,
+                 "trigger": r.trigger_price, "status": r.status, "filled": r.filled_qty, "avg_price": r.avg_price,
+                 "purpose": r.purpose, "message": r.message} for r in rows]
+
+    @app.get("/api/trades")
+    def trades(mode: Optional[str] = None, limit: int = Query(500, le=2000)):
+        with system.db.session() as s:
+            q = select(TradeRow).order_by(TradeRow.id.desc()).limit(limit)
+            if mode:
+                q = q.where(TradeRow.mode == mode)
+            rows = s.scalars(q).all()
+        return [{c.name: (getattr(r, c.name).isoformat() if isinstance(getattr(r, c.name), datetime) else getattr(r, c.name))
+                 for c in TradeRow.__table__.columns} for r in rows]
+
+    @app.get("/api/performance")
+    def performance(period: str = "day", mode: Optional[str] = None):
+        if period not in ("day", "week", "month", "all"):
+            raise HTTPException(422, "period must be day, week, month or all")
+        return system.perf_agent.report(mode or system.modes.mode, period)
+
+    @app.get("/api/equity")
+    def equity(limit: int = Query(500, le=5000)):
+        with system.db.session() as s:
+            rows = s.scalars(select(EquityRow).order_by(EquityRow.id.desc()).limit(limit)).all()
+        return [{"ts": r.ts.isoformat(), "equity": r.equity, "cash": r.cash, "mode": r.mode} for r in reversed(rows)]
+
+    @app.get("/api/risk")
+    def risk():
+        cfg, st = system.cfg.config, system.pm.state()
+        day_loss = cfg.capital * cfg.daily_loss_pct / 100
+        peak = max(st.peak_equity, cfg.capital)
+        return {"capital": cfg.capital, "daily_loss_limit": round(day_loss, 2), "today_pnl": round(st.realized_today + st.unrealised(), 2),
+                "remaining_risk_budget": round(day_loss + min(st.realized_today + st.unrealised(), 0), 2),
+                "weekly_loss_limit": round(cfg.capital * cfg.weekly_loss_pct / 100, 2), "week_pnl": round(st.realized_week + st.unrealised(), 2),
+                "max_deployment": round(cfg.capital * cfg.max_deployment_pct / 100, 2), "exposure": round(st.invested(), 2),
+                "drawdown_pct": round((peak - st.equity()) / peak * 100, 2), "max_drawdown_pct": cfg.max_drawdown_pct,
+                "positions": len(st.positions), "max_positions": cfg.max_positions, "halted": system.pm.day_halted,
+                "kill_switch": system.kill.info(), "uncertain_orders": len(system.exec.uncertain),
+                "reconcile_issue": system.pm.last_reconcile_issue}
+
+    # ------------------------------------------------------------------ agents / audit / strategies
+    @app.get("/api/agents")
+    def agents():
+        with system.db.session() as s:
+            ev = s.scalars(select(AgentEventRow).order_by(AgentEventRow.id.desc()).limit(100)).all()
+        return {"agents": [a.info() for a in system.agents],
+                "events": [{"ts": e.ts.isoformat(), "agent": e.agent, "status": e.status, "summary": e.summary,
+                            "error": e.error, "ms": e.duration_ms} for e in ev]}
+
+    @app.get("/api/audit")
+    def audit(limit: int = Query(100, le=1000)):
+        return {"intact": system.audit.verify(), "entries": system.audit.recent(limit)}
+
+    @app.get("/api/strategies")
+    def strategies():
+        with system.db.session() as s:
+            rows = {r.name: r for r in s.scalars(select(StrategyStateRow))}
+        out = []
+        for n, st in default_strategies().items():
+            r = rows.get(n)
+            out.append({"name": n, "description": (st.__doc__ or "").strip(), "enabled": system.cfg.config.strategies_enabled.get(n, False),
+                        "validated": bool(r and r.validated), "approved": bool(r and r.approved),
+                        "validated_at": r.validated_at.isoformat() if r and r.validated_at else None,
+                        "validation": r.validation if r else None})
+        return out
+
+    @app.post("/api/strategies/{name}/backtest", dependencies=[Depends(owner)])
+    def run_backtest(name: str, days: int = 59):
+        strat = default_strategies().get(name)
+        if not strat:
+            raise HTTPException(404, "unknown strategy")
+        jid = uuid.uuid4().hex[:8]
+        jobs[jid] = {"status": "RUNNING", "strategy": name}
+
+        def work():
+            try:
+                md = system.md
+                frames = {}
+                for sym in system.cfg.config.watchlist:
+                    try:
+                        frames[sym] = md.candles(sym, "5m", days)
+                    except Exception:
+                        pass
+                try:
+                    idx = md.index_candles("NIFTY 50", "5m", days)
+                except Exception:
+                    idx = None
+                if not frames:
+                    raise RuntimeError("no market data available")
+                rep = validate(strat, frames, idx, system.cfg.config)
+                store_validation(system.db, rep)
+                system.audit.record("strategy_validated", {"strategy": name, "passed": rep["passed"]})
+                jobs[jid] = {"status": "DONE", "strategy": name, "passed": rep["passed"], "metrics": rep["overall"]}
+            except Exception as e:
+                jobs[jid] = {"status": "ERROR", "strategy": name, "error": str(e)}
+        threading.Thread(target=work, daemon=True).start()
+        return {"job": jid}
+
+    @app.get("/api/jobs/{jid}")
+    def job(jid: str):
+        if jid not in jobs:
+            raise HTTPException(404, "unknown job")
+        return jobs[jid]
+
+    @app.post("/api/strategies/{name}/approve", dependencies=[Depends(owner)])
+    def approve(name: str):
+        from datetime import timezone
+        with system.db.session() as s:
+            r = s.get(StrategyStateRow, name)
+            if not r or not r.validated:
+                raise HTTPException(409, "strategy has not passed independent validation; run and pass the backtest first")
+            r.approved, r.approved_at = True, datetime.now(timezone.utc)
+        system.audit.record("strategy_approved", {"strategy": name}, actor="owner")
+        return {"strategy": name, "approved": True}
+
+    @app.post("/api/strategies/{name}/revoke", dependencies=[Depends(owner)])
+    def revoke_strategy(name: str):
+        with system.db.session() as s:
+            r = s.get(StrategyStateRow, name)
+            if r:
+                r.approved = False
+        system.audit.record("strategy_revoked", {"strategy": name}, actor="owner")
+        return {"strategy": name, "approved": False}
+
+    @app.post("/api/cycle/run", dependencies=[Depends(owner)])
+    def run_cycle():
+        return system.cycle()
+
+    # ------------------------------------------------------------------ Zerodha (official login only)
+    store = TokenStore(settings.secrets_dir)
+    zauth = ZerodhaAuth(settings.kite_api_key, settings.kite_api_secret, store)
+
+    def connect_zerodha(token: str) -> Dict[str, Any]:
+        client = ZerodhaClient(settings.kite_api_key, token, on_session_expired=lambda: _session_expired(system, notifier))
+        inst = InstrumentMaster(client, settings.secrets_dir)
+        n = inst.load()
+        ticker = None
+        try:
+            wl = [s for s in system.cfg.config.watchlist if inst.token(s)]
+            ticker = ZerodhaTicker(settings.kite_api_key, token, {inst.token(s): s for s in wl})
+            ticker.start([inst.token(s) for s in wl])
+        except Exception as e:
+            log.warning("websocket not started: %s", e)
+        system.zerodha = ZerodhaBroker(client, inst, ticker)
+        prof = system.zerodha.profile()
+        system.audit.record("zerodha_connected", {"user_id": prof.get("user_id"), "instruments": n})
+        return {"user_id": prof.get("user_id"), "instruments": n, "websocket": bool(ticker)}
+
+    @app.get("/api/broker/status")
+    def broker_status():
+        return {"configured": zauth.configured, "connected": system.zerodha is not None,
+                "broker": getattr(system.zerodha, "name", None), "groww_configured": bool(settings.groww_api_key),
+                "token_valid_today": store.load() is not None,
+                "websocket_healthy": bool(system.zerodha and system.zerodha.ticker and system.zerodha.ticker.healthy()),
+                "static_ip_note": "Orders from the API must come from the static IP registered with Zerodha."}
+
+    @app.post("/api/broker/groww/connect", dependencies=[Depends(owner)])
+    def groww_connect():
+        """Authenticate to Groww with the credentials in .env. Refuses unless the account can trade NSE cash equity."""
+        if not settings.groww_api_key:
+            raise HTTPException(400, "GROWW_API_KEY is not set in .env")
+        try:
+            b = GrowwBroker(GrowwClient(groww_login(settings.groww_api_key, settings.groww_totp_secret or "",
+                                                    settings.groww_api_secret or "")))
+            prof, funds, why = b.profile(), b.funds(), b.equity_ready()
+        except Exception as e:
+            raise HTTPException(502, f"Groww login failed: {type(e).__name__}: {str(e)[:200]}")
+        if why:
+            raise HTTPException(409, {"connected": False, "reasons": why, "funds": funds})
+        system.live_broker = b
+        system.audit.record("groww_connected", {"user_id": prof.get("user_id"), "funds": funds})
+        return {"connected": True, "user_id": prof.get("user_id"), "funds": funds}
+
+    @app.get("/api/broker/zerodha/login-url")
+    def zerodha_login_url():
+        try:
+            return {"url": zauth.login_url()}
+        except Exception as e:
+            raise HTTPException(400, str(e))
+
+    @app.get("/api/broker/zerodha/callback")
+    def zerodha_callback(request_token: str, status: str = "success"):
+        if status != "success":
+            raise HTTPException(400, "login was not completed")
+        try:
+            zauth.complete_login(request_token)
+            return connect_zerodha(store.load())
+        except Exception as e:
+            raise HTTPException(400, f"login failed: {e}")
+
+    @app.post("/api/broker/zerodha/reconnect", dependencies=[Depends(owner)])
+    def zerodha_reconnect():
+        tok = store.load()
+        if not tok:
+            raise HTTPException(409, "no valid token today: log in via the login URL")
+        return connect_zerodha(tok)
+
+    @app.post("/api/broker/zerodha/disconnect", dependencies=[Depends(owner)])
+    def zerodha_disconnect():
+        if system.zerodha and system.zerodha.ticker:
+            system.zerodha.ticker.stop()
+        system.zerodha = None
+        system.modes.force_research("broker disconnected")
+        store.clear()
+        return {"connected": False}
+
+    @app.get("/api/notifications")
+    def notifications():
+        return list(notifier.recent)
+
+    # ------------------------------------------------------------------ websocket
+    def _with_live_price(d: dict) -> dict:
+        """Display only: show the freshest board price and the matching unrealised P&L for an open position."""
+        px = board["prices"].get(d["symbol"])
+        if px:
+            d["last_price"] = px["ltp"]
+            d["unrealised"] = round((px["ltp"] - d["entry"]) * d["qty"] - d.get("entry_charges", 0.0), 2)
+        return d
+
+    @app.websocket("/ws")
+    async def ws(sock: WebSocket):
+        await sock.accept()
+        try:
+            while True:
+                await sock.send_json({"ts": datetime.now(IST).isoformat(), "status": await asyncio.to_thread(system.status),
+                                      "positions": [_with_live_price(p.to_dict()) for p in system.pm.positions.values()],
+                                      "prices": board["prices"], "prices_at": board["at"],
+                                      "indices": board["indices"], "feed": board.get("live"),
+                                      "last_cycle": system.last_cycle,
+                                      "agents": [{"name": a.name, "status": a.status, "task": a.task} for a in system.agents],
+                                      "notifications": list(notifier.recent)[:5]})
+                await asyncio.sleep(1)
+        except (WebSocketDisconnect, RuntimeError):
+            return
+
+    return app
+
+
+def _broker_positions(system: TradingSystem):
+    b = system.get_broker()
+    if b is None:
+        return []
+    try:
+        return [asdict(p) for p in b.positions()]
+    except Exception as e:
+        return [{"error": str(e)}]
+
+
+def _session_expired(system: TradingSystem, notifier: Notifier) -> None:
+    system.modes.force_research("Zerodha session expired")
+    notifier.send("ZERODHA SESSION EXPIRED", "Log in again via the dashboard. Trading is back in RESEARCH mode.", "error")

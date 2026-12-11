@@ -1,0 +1,51 @@
+"use client";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import React, { useEffect, useState } from "react";
+import { useLive } from "@/hooks/useLive";
+import { send } from "@/services/api";
+import { Badge, modeColor } from "./ui";
+
+const NAV = [["/", "Overview"], ["/desk", "Trading Desk"], ["/market", "Live Market"], ["/research", "AI Research"], ["/radar", "Breakout Radar"], ["/rotation", "Rotation (monthly)"], ["/options", "Options (paper)"], ["/signals", "Signals"],
+  ["/positions", "Positions"], ["/orders", "Orders"], ["/history", "Trade History"], ["/strategies", "Strategies"],
+  ["/agents", "Agents"], ["/risk", "Risk"], ["/broker", "Broker & Live Gate"], ["/settings", "Settings"]];
+
+export function Shell({ children }: { children: React.ReactNode }) {
+  const path = usePathname();
+  const { live, connected } = useLive();
+  const [msg, setMsg] = useState("");
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  const age = live?.prices_at ? Math.max(0, Math.round((now - new Date(live.prices_at).getTime()) / 1000)) : null;
+  const st = live?.status;
+  const stop = async () => {
+    if (!confirm("EMERGENCY STOP: block all new orders and cancel pending orders. Also close open positions?\n\nOK = stop AND flatten positions. Cancel = stop only.")) {
+      try { setMsg(JSON.stringify(await send("/api/kill", "POST", { flatten: false }, false))); } catch (e: any) { setMsg(e.message); }
+      return;
+    }
+    try { setMsg(JSON.stringify(await send("/api/kill", "POST", { flatten: true }, false))); } catch (e: any) { setMsg(e.message); }
+  };
+  return (
+    <div className="flex min-h-screen">
+      <aside className="w-52 shrink-0 border-r border-line bg-panel p-3">
+        <div className="mb-4 px-2 text-sm font-bold tracking-wide text-slate-100">AGENTIC TRADING<div className="text-[10px] font-normal text-slate-500">NSE · intraday · personal use</div></div>
+        <nav className="space-y-0.5">{NAV.map(([h, l]) => (
+          <Link key={h} href={h} className={`block rounded-md px-2 py-1.5 text-sm ${path === h ? "bg-slate-700 text-white" : "text-slate-400 hover:bg-slate-800"}`}>{l}</Link>))}</nav>
+      </aside>
+      <main className="flex-1">
+        <header className="sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b border-line bg-bg/95 px-5 py-2 backdrop-blur">
+          <Badge color={modeColor(st?.mode)}>{st?.mode ?? "…"}</Badge>
+          {st?.kill_switch && <Badge color="red">KILL SWITCH ON</Badge>}
+          {st?.halted && <Badge color="amber">HALTED</Badge>}
+          <Badge color={st?.simulated_data ? "amber" : "slate"}>data: {st?.data_source ?? "?"}{st?.simulated_data ? " (SIMULATED)" : st?.data_source === "none" ? " (NO FEED: set ANGEL_* in .env)" : ""}</Badge>
+          {age !== null && <Badge color={age > 60 ? "amber" : "slate"}>prices {age}s ago{age > 60 ? " (stale)" : ""}</Badge>}
+          <span className={`text-xs ${connected ? "text-up" : "text-down"}`}>● {connected ? "live" : "disconnected"}</span>
+          {st && <span className="ml-auto text-sm tabular-nums">P&L today <b className={st.today_pnl >= 0 ? "text-up" : "text-down"}>₹{st.today_pnl}</b></span>}
+          <button onClick={stop} className="btn-danger">EMERGENCY STOP</button>
+        </header>
+        {msg && <div className="border-b border-line bg-red-950/40 px-5 py-1 text-xs text-red-300">{msg}</div>}
+        <div className="p-5">{children}</div>
+      </main>
+    </div>
+  );
+}

@@ -1,0 +1,42 @@
+20 symbols loaded, skipped: none; index data: yes
+period 2026-09-09 .. 2026-12-07 (59 trading days); capital Rs 50,000; risk 0.5%/trade; min R:R after costs 1.5
+
+== orb ==  REJECTED
+  trades 42  net Rs -2635.13  return -5.27%  win 28.6%  PF 0.38  expectancy Rs -62.74  Sharpe -7.68  Sortino -15.38  maxDD -5.27%  costs Rs 729.62
+  windows: 2026-09-09..2026-10-07: 13t net -1235.99 | 2026-10-08..2026-11-04: 11t net -381.14 | 2026-11-05..2026-12-07: 16t net -989.08
+  random baseline net -2662.01 (range [-4024.43, -1872.15]); 2x slippage net -3317.76; NIFTY buy&hold 9.88%
+    [x] at least 30 trades
+    [ ] profit factor >= 1.2 overall
+    [ ] last (out-of-sample) window profit factor >= 1.1
+    [ ] positive expectancy
+    [ ] profitable in at least 2 of 3 windows
+    [x] max drawdown within 8.0%
+    [x] beats random-entry baseline (baseline must have >= 5 trades)
+    [ ] still profitable with 2x slippage
+
+== vwap_momentum ==  REJECTED
+  trades 18  net Rs -1080.98  return -2.16%  win 33.3%  PF 0.41  expectancy Rs -60.05  Sharpe -6.34  Sortino -12.71  maxDD -2.56%  costs Rs 326.01
+  windows: 2026-09-09..2026-10-07: 4t net -604.97 | 2026-10-08..2026-11-04: 5t net -412.79 | 2026-11-05..2026-12-07: 9t net -63.22
+  random baseline net -1750.46 (range [-1995.8, -1355.71]); 2x slippage net -1565.46; NIFTY buy&hold 9.88%
+    [ ] at least 30 trades
+    [ ] profit factor >= 1.2 overall
+    [ ] last (out-of-sample) window profit factor >= 1.1
+    [ ] positive expectancy
+    [ ] profitable in at least 2 of 3 windows
+    [x] max drawdown within 8.0%
+    [x] beats random-entry baseline (baseline must have >= 5 trades)
+    [ ] still profitable with 2x slippage
+
+== ema_pullback ==  REJECTED
+  trades 7  net Rs -1106.54  return -2.21%  win 14.3%  PF 0.01  expectancy Rs -158.08  Sharpe -46.57  Sortino -46.57  maxDD -2.21%  costs Rs 128.56
+  windows: 2026-09-09..2026-10-07: 1t net -203.51 | 2026-10-08..2026-11-04: 5t net -693.74 | 2026-11-05..2026-12-07: 1t net -209.3
+  random baseline net -662.64 (range [-1225.32, 240.15]); 2x slippage net -1227.86; NIFTY buy&hold 9.88%
+    [ ] at least 30 trades
+    [ ] profit factor >= 1.2 overall
+    [ ] last (out-of-sample) window profit factor >= 1.1
+    [ ] positive expectancy
+    [ ] profitable in at least 2 of 3 windows
+    [x] max drawdown within 8.0%
+    [ ] beats random-entry baseline (baseline must have >= 5 trades)
+    [ ] still profitable with 2x slippage
+

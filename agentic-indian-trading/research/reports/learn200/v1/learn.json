@@ -1,0 +1,528 @@
+{
+ "mode": "learn",
+ "summary": {
+  "trades": 41,
+  "wins": 11,
+  "losses": 30,
+  "win_rate_pct": 26.8,
+  "win_rate_95ci": [
+   13.3,
+   40.4
+  ],
+  "net_pnl": -2437.94,
+  "return_pct_on_capital": -4.88,
+  "profit_factor": 0.27,
+  "expectancy_per_trade": -59.46,
+  "expectancy_95ci": [
+   -98.84,
+   -20.08
+  ],
+  "avg_win": 80.61,
+  "avg_loss": -110.82,
+  "charges": 579.62,
+  "by_50": [
+   {
+    "trades": "1-50",
+    "win_rate": 26.8,
+    "net": -2437.94
+   }
+  ],
+  "span": [
+   "2026-09-11 11:20:00+05:30",
+   "2026-10-09 15:10:00+05:30"
+  ]
+ },
+ "total_trades_available": 41,
+ "blocked_signals": 17681,
+ "rules_learned": [
+  [
+   30,
+   "hour=09:30-10:30"
+  ],
+  [
+   39,
+   "rvol=1.3-2"
+  ],
+  [
+   39,
+   "adx=20-30"
+  ],
+  [
+   40,
+   "stop%=>1%"
+  ],
+  [
+   40,
+   "regime=SIDEWAYS"
+  ]
+ ],
+ "loss_postmortems": [
+  {
+   "trade_no": 2,
+   "symbol": "BPCL",
+   "setup": "orb",
+   "entry_ts": "2026-09-15 10:10:00+05:30",
+   "net": -212.47,
+   "R": -0.86,
+   "exit": "momentum-reversal",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": [
+    "bench symbol for the rest of the day"
+   ]
+  },
+  {
+   "trade_no": 3,
+   "symbol": "HINDUNILVR",
+   "setup": "orb",
+   "entry_ts": "2026-09-15 11:15:00+05:30",
+   "net": -91.22,
+   "R": -0.4,
+   "exit": "momentum-reversal",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": [
+    "bench symbol for the rest of the day"
+   ]
+  },
+  {
+   "trade_no": 4,
+   "symbol": "HCLTECH",
+   "setup": "orb",
+   "entry_ts": "2026-09-16 09:35:00+05:30",
+   "net": -148.64,
+   "R": -0.6,
+   "exit": "momentum-reversal",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": [
+    "bench symbol for the rest of the day"
+   ]
+  },
+  {
+   "trade_no": 5,
+   "symbol": "AMBUJACEM",
+   "setup": "supertrend_flip",
+   "entry_ts": "2026-09-16 10:35:00+05:30",
+   "net": -10.76,
+   "R": -0.6,
+   "exit": "momentum-reversal",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": [
+    "bench symbol for the rest of the day"
+   ]
+  },
+  {
+   "trade_no": 6,
+   "symbol": "TATASTEEL",
+   "setup": "vwap_momentum",
+   "entry_ts": "2026-09-16 12:35:00+05:30",
+   "net": -226.71,
+   "R": -1.05,
+   "exit": "momentum-reversal",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": [
+    "bench symbol for the rest of the day"
+   ]
+  },
+  {
+   "trade_no": 7,
+   "symbol": "MUTHOOTFIN",
+   "setup": "orb",
+   "entry_ts": "2026-09-16 09:55:00+05:30",
+   "net": -12.63,
+   "R": -0.16,
+   "exit": "momentum-reversal",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": [
+    "bench symbol for the rest of the day"
+   ]
+  },
+  {
+   "trade_no": 8,
+   "symbol": "SBIN",
+   "setup": "orb",
+   "entry_ts": "2026-09-17 09:35:00+05:30",
+   "net": -226.98,
+   "R": -0.92,
+   "exit": "momentum-reversal",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": [
+    "bench symbol for the rest of the day"
+   ]
+  },
+  {
+   "trade_no": 9,
+   "symbol": "M&M",
+   "setup": "orb30",
+   "entry_ts": "2026-09-17 10:30:00+05:30",
+   "net": -13.71,
+   "R": -0.42,
+   "exit": "momentum-reversal",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": [
+    "bench symbol for the rest of the day"
+   ]
+  },
+  {
+   "trade_no": 12,
+   "symbol": "AMBUJACEM",
+   "setup": "orb",
+   "entry_ts": "2026-09-18 09:55:00+05:30",
+   "net": -1.2,
+   "R": -0.21,
+   "exit": "momentum-reversal",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": [
+    "bench symbol for the rest of the day"
+   ]
+  },
+  {
+   "trade_no": 14,
+   "symbol": "SUNPHARMA",
+   "setup": "orb30",
+   "entry_ts": "2026-09-21 10:20:00+05:30",
+   "net": -165.37,
+   "R": -0.71,
+   "exit": "momentum-reversal",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": [
+    "bench symbol for the rest of the day"
+   ]
+  },
+  {
+   "trade_no": 16,
+   "symbol": "DRREDDY",
+   "setup": "orb",
+   "entry_ts": "2026-09-22 09:35:00+05:30",
+   "net": -86.71,
+   "R": -0.37,
+   "exit": "momentum-reversal",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": [
+    "bench symbol for the rest of the day"
+   ]
+  },
+  {
+   "trade_no": 18,
+   "symbol": "BANKBARODA",
+   "setup": "orb",
+   "entry_ts": "2026-09-23 09:35:00+05:30",
+   "net": -8.73,
+   "R": -0.04,
+   "exit": "square-off",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": [
+    "bench symbol for the rest of the day"
+   ]
+  },
+  {
+   "trade_no": 20,
+   "symbol": "ICICIBANK",
+   "setup": "orb",
+   "entry_ts": "2026-09-24 09:35:00+05:30",
+   "net": -198.96,
+   "R": -0.84,
+   "exit": "momentum-reversal",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": [
+    "bench symbol for the rest of the day"
+   ]
+  },
+  {
+   "trade_no": 21,
+   "symbol": "TCS",
+   "setup": "orb",
+   "entry_ts": "2026-09-24 11:10:00+05:30",
+   "net": -108.07,
+   "R": -0.43,
+   "exit": "momentum-reversal",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": [
+    "bench symbol for the rest of the day"
+   ]
+  },
+  {
+   "trade_no": 22,
+   "symbol": "WIPRO",
+   "setup": "orb",
+   "entry_ts": "2026-09-25 09:35:00+05:30",
+   "net": -14.94,
+   "R": -0.43,
+   "exit": "momentum-reversal",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": [
+    "bench symbol for the rest of the day"
+   ]
+  },
+  {
+   "trade_no": 23,
+   "symbol": "TATASTEEL",
+   "setup": "orb",
+   "entry_ts": "2026-09-25 09:35:00+05:30",
+   "net": -209.3,
+   "R": -0.84,
+   "exit": "momentum-reversal",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": [
+    "bench symbol for the rest of the day"
+   ]
+  },
+  {
+   "trade_no": 25,
+   "symbol": "TATASTEEL",
+   "setup": "supertrend_flip",
+   "entry_ts": "2026-09-28 09:50:00+05:30",
+   "net": -141.11,
+   "R": -0.57,
+   "exit": "momentum-reversal",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": [
+    "bench symbol for the rest of the day"
+   ]
+  },
+  {
+   "trade_no": 26,
+   "symbol": "DRREDDY",
+   "setup": "orb",
+   "entry_ts": "2026-09-28 09:55:00+05:30",
+   "net": -3.02,
+   "R": -0.11,
+   "exit": "momentum-reversal",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": [
+    "bench symbol for the rest of the day"
+   ]
+  },
+  {
+   "trade_no": 29,
+   "symbol": "DLF",
+   "setup": "orb",
+   "entry_ts": "2026-10-01 09:40:00+05:30",
+   "net": -133.17,
+   "R": -0.54,
+   "exit": "momentum-reversal",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": [
+    "bench symbol for the rest of the day"
+   ]
+  },
+  {
+   "trade_no": 30,
+   "symbol": "KOTAKBANK",
+   "setup": "orb30",
+   "entry_ts": "2026-10-01 09:50:00+05:30",
+   "net": -28.28,
+   "R": -1.21,
+   "exit": "stop-loss",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": [
+    "bench symbol for the rest of the day",
+    "BLOCK hour=09:30-10:30"
+   ]
+  },
+  {
+   "trade_no": 31,
+   "symbol": "NESTLEIND",
+   "setup": "orb",
+   "entry_ts": "2026-10-01 11:20:00+05:30",
+   "net": -50.44,
+   "R": -0.77,
+   "exit": "momentum-reversal",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": [
+    "bench symbol for the rest of the day"
+   ]
+  },
+  {
+   "trade_no": 32,
+   "symbol": "BPCL",
+   "setup": "vwap_momentum",
+   "entry_ts": "2026-10-01 11:20:00+05:30",
+   "net": -265.0,
+   "R": -1.07,
+   "exit": "momentum-reversal",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": [
+    "bench symbol for the rest of the day"
+   ]
+  },
+  {
+   "trade_no": 33,
+   "symbol": "INDIGO",
+   "setup": "supertrend_flip",
+   "entry_ts": "2026-10-01 13:10:00+05:30",
+   "net": -94.55,
+   "R": -0.43,
+   "exit": "momentum-reversal",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": [
+    "bench symbol for the rest of the day"
+   ]
+  },
+  {
+   "trade_no": 34,
+   "symbol": "ADANIPORTS",
+   "setup": "orb",
+   "entry_ts": "2026-10-05 11:00:00+05:30",
+   "net": -76.76,
+   "R": -0.33,
+   "exit": "square-off",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": [
+    "bench symbol for the rest of the day"
+   ]
+  },
+  {
+   "trade_no": 36,
+   "symbol": "BAJFINANCE",
+   "setup": "vwap_momentum",
+   "entry_ts": "2026-10-07 11:00:00+05:30",
+   "net": -277.37,
+   "R": -1.16,
+   "exit": "stop-loss",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": [
+    "bench symbol for the rest of the day"
+   ]
+  },
+  {
+   "trade_no": 37,
+   "symbol": "PNB",
+   "setup": "vwap_momentum",
+   "entry_ts": "2026-10-07 11:05:00+05:30",
+   "net": -56.33,
+   "R": -0.75,
+   "exit": "momentum-reversal",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": [
+    "bench symbol for the rest of the day"
+   ]
+  },
+  {
+   "trade_no": 38,
+   "symbol": "TATASTEEL",
+   "setup": "supertrend_flip",
+   "entry_ts": "2026-10-08 10:50:00+05:30",
+   "net": -157.47,
+   "R": -0.63,
+   "exit": "momentum-reversal",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": [
+    "bench symbol for the rest of the day"
+   ]
+  },
+  {
+   "trade_no": 39,
+   "symbol": "HCLTECH",
+   "setup": "vwap_momentum",
+   "entry_ts": "2026-10-09 10:35:00+05:30",
+   "net": -285.87,
+   "R": -1.18,
+   "exit": "stop-loss",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": [
+    "bench symbol for the rest of the day",
+    "BLOCK rvol=1.3-2",
+    "BLOCK adx=20-30"
+   ]
+  },
+  {
+   "trade_no": 40,
+   "symbol": "CHOLAFIN",
+   "setup": "vwap_momentum",
+   "entry_ts": "2026-10-09 11:00:00+05:30",
+   "net": -18.66,
+   "R": -0.91,
+   "exit": "momentum-reversal",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": [
+    "bench symbol for the rest of the day",
+    "BLOCK stop%=>1%",
+    "BLOCK regime=SIDEWAYS"
+   ]
+  },
+  {
+   "trade_no": 41,
+   "symbol": "TATAPOWER",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-10-09 11:10:00+05:30",
+   "net": -0.21,
+   "R": -0.01,
+   "exit": "square-off",
+   "causes": [
+    "thin volume confirmation",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": [
+    "bench symbol for the rest of the day"
+   ]
+  }
+ ]
+}

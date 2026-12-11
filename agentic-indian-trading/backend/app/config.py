@@ -1,0 +1,155 @@
+"""Configuration.
+
+Two layers, and ONLY these two (no other file holds capital/risk numbers):
+  * Settings        - secrets and infrastructure from environment / .env (never editable from the UI).
+  * TradingConfig   - financial parameters. Single source of truth, stored in the database,
+                      editable from the dashboard through ConfigService (validated, audited).
+"""
+from __future__ import annotations
+
+from datetime import time
+from pathlib import Path
+from functools import lru_cache
+from typing import Dict, List, Optional
+
+from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Hard ceilings the dashboard cannot exceed (defence against a typo or a compromised UI).
+CAPITAL_CEILING = 100_000.0
+MAX_RISK_PER_TRADE_CEILING = 1.0
+MAX_DEPLOYMENT_CEILING = 50.0
+MAX_POSITIONS_CEILING = 5
+MAX_ORDERS_PER_MIN_CEILING = 10      # stay under the exchange order-rate threshold for retail algos
+
+
+ROOT = Path(__file__).resolve().parents[2]          # project root (agentic-indian-trading/)
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=str(ROOT / ".env"), env_file_encoding="utf-8", extra="ignore")
+
+    database_url: str = f"sqlite:///{ROOT}/data/trading.db"
+    redis_url: Optional[str] = None
+    groww_api_key: Optional[str] = None
+    groww_api_secret: Optional[str] = None
+    groww_totp_secret: Optional[str] = None
+    live_data_provider: str = "auto"          # auto = Groww if its key is set (paid data plan), else Angel One (free); or "groww" / "angel"
+    angel_api_key: Optional[str] = None        # free market data: Angel One SmartAPI (orders still go via Groww)
+    angel_client_id: Optional[str] = None
+    angel_pin: Optional[str] = None
+    angel_totp_secret: Optional[str] = None
+    kite_api_key: Optional[str] = None
+    kite_api_secret: Optional[str] = None
+    kite_redirect_url: str = "http://127.0.0.1:8000/api/broker/zerodha/callback"
+    secrets_dir: str = str(ROOT / ".secrets")
+    owner_pin: Optional[str] = None            # required for mode changes / config edits / attestations
+    anthropic_api_key: Optional[str] = None    # optional; LLM only writes explanations, never decides
+    llm_model: str = "claude-haiku-5-5"
+    telegram_bot_token: Optional[str] = None
+    telegram_chat_id: Optional[str] = None
+    log_level: str = "INFO"
+    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+class TradingConfig(BaseModel):
+    # --- capital and risk (percent values are in percent, e.g. 0.5 == 0.5%) ---
+    capital: float = Field(50_000.0, gt=0)
+    max_deployment_pct: float = Field(50.0, gt=0)
+    risk_per_trade_pct: float = Field(0.5, gt=0)
+    daily_loss_pct: float = Field(1.0, gt=0)
+    weekly_loss_pct: float = Field(2.0, gt=0)
+    max_drawdown_pct: float = Field(8.0, gt=0)
+    max_positions: int = Field(2, ge=1)
+    max_sector_exposure_pct: float = Field(60.0, gt=0, le=100)
+    min_risk_reward: float = Field(1.5, ge=1.0)
+    # --- trade shape (defaults keep the original behaviour; tuned values are set via the settings API) ---
+    min_confidence: float = Field(0.0, ge=0.0, le=100.0)       # decision score (0-100) a pick must reach, else NO_TRADE
+    require_bullish_regime: bool = False                      # only open new longs when the market regime is BULLISH
+    observe_cycles: int = Field(0, ge=0, le=12)                # a pick must stay on the candidate list this many 5-min cycles before entry
+    require_mtf_confirm: bool = False                          # 15m + 10m charts must agree and the 5m bar must break its 30-min high
+    desk_gate: bool = True                                    # the trading desk's plan must allow the direction (and no entries 09:15-09:45)
+    require_fundamental_check: bool = False                    # veto loss-making companies (soft-fails when data is missing)
+    min_stop_pct: float = Field(0.0, ge=0.0, le=1.5)          # widen stops tighter than this % of price (tiny stops lose to costs)
+    min_target_rr: float = Field(2.0, ge=1.0, le=5.0)         # minimum target as a multiple of risk
+    momentum_reversal_exit: bool = True                       # early exit when price slips under VWAP with EMA9<EMA20
+    leverage_enabled: bool = False          # must stay False; validator enforces
+    overnight_enabled: bool = False         # must stay False; validator enforces
+
+    # --- liquidity / quality filters ---
+    min_avg_turnover_cr: float = 25.0       # average daily traded value, Rs crore
+    min_price: float = 50.0
+    max_price: float = 5000.0
+    max_spread_pct: float = 0.15
+    min_rel_volume: float = 1.2
+    blocked_symbols: List[str] = Field(default_factory=list)   # surveillance / manually blocked
+
+    # --- session (IST, "HH:MM") ---
+    first_entry_after: str = "09:30"
+    no_new_entries_after: str = "14:30"
+    square_off_time: str = "15:10"
+    holidays: List[str] = Field(default_factory=list)          # ISO dates the exchange is closed
+
+    # --- execution safety ---
+    max_orders_per_min: int = Field(6, ge=1)
+    paper_quote_stale_secs: float = 90.0                      # looser freshness limit for PAPER only (feed lags 30-90s); live keeps quote_stale_secs
+    quote_stale_secs: float = Field(20.0, gt=0)
+    order_timeout_secs: float = Field(25.0, gt=0)
+    entry_limit_buffer_pct: float = Field(0.10, ge=0)
+    slippage_pct: float = Field(0.05, ge=0)
+
+    # --- strategies ---
+    strategies_enabled: Dict[str, bool] = Field(
+        default_factory=lambda: {"orb": True, "vwap_momentum": True, "ema_pullback": True})
+    watchlist: List[str] = Field(default_factory=lambda: [
+        "RELIANCE", "TCS", "HDFCBANK", "INFY", "ICICIBANK", "SBIN", "BHARTIARTL", "ITC", "LT",
+        "AXISBANK", "KOTAKBANK", "MARUTI", "SUNPHARMA", "TITAN", "ONGC", "NTPC", "TATASTEEL",
+        "BAJFINANCE", "HCLTECH", "WIPRO"])
+
+    # --- live-trading gate: paper validation requirements ---
+    paper_min_days: int = 10
+    paper_min_trades: int = 30
+    paper_min_profit_factor: float = 1.1
+
+    @field_validator("first_entry_after", "no_new_entries_after", "square_off_time")
+    @classmethod
+    def _hhmm(cls, v: str) -> str:
+        h, m = v.split(":")
+        time(int(h), int(m))
+        return v
+
+    @field_validator("watchlist", "blocked_symbols")
+    @classmethod
+    def _upper(cls, v: List[str]) -> List[str]:
+        return sorted({s.strip().upper() for s in v if s.strip()})
+
+    @model_validator(mode="after")
+    def _ceilings(self) -> "TradingConfig":
+        if self.leverage_enabled:
+            raise ValueError("leverage is disabled in this system")
+        if self.overnight_enabled:
+            raise ValueError("overnight positions are disabled in this system")
+        if self.capital > CAPITAL_CEILING:
+            raise ValueError(f"capital above ceiling Rs {CAPITAL_CEILING:,.0f}")
+        if self.risk_per_trade_pct > MAX_RISK_PER_TRADE_CEILING:
+            raise ValueError("risk per trade above ceiling")
+        if self.max_deployment_pct > MAX_DEPLOYMENT_CEILING:
+            raise ValueError("deployment above ceiling")
+        if self.max_positions > MAX_POSITIONS_CEILING:
+            raise ValueError("too many concurrent positions")
+        if self.max_orders_per_min > MAX_ORDERS_PER_MIN_CEILING:
+            raise ValueError("order rate above ceiling")
+        if not (self.first_entry_after < self.no_new_entries_after < self.square_off_time):
+            raise ValueError("session times must satisfy first_entry < no_new_entries < square_off")
+        if self.square_off_time > "15:15":
+            raise ValueError("square-off must be before 15:15 (broker auto square-off window)")
+        return self
+
+    def t(self, name: str) -> time:
+        h, m = getattr(self, name).split(":")
+        return time(int(h), int(m))

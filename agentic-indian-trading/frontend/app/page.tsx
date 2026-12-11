@@ -1,0 +1,44 @@
+"use client";
+import { useApi } from "@/hooks/useApi";
+import { useLive } from "@/hooks/useLive";
+import { Card, Err, Page, Stat, Table, inr, tone } from "@/components/ui";
+import { Spark } from "@/components/Spark";
+
+export default function Overview() {
+  const { live } = useLive();
+  const perf = useApi("/api/performance?period=all", 10000);
+  const eq = useApi<any[]>("/api/equity", 15000);
+  const st = live?.status, o = perf.data?.overall;
+  return (
+    <Page title="Dashboard Overview" sub="Mode, capital and performance at a glance. Figures marked simulated/delayed are not real-time exchange data.">
+      <Err error={perf.error} />
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Stat label="Total capital" value={inr(st?.capital)} sub={`equity ${inr(st?.equity)}`} />
+        <Stat label="Available cash" value={inr(st?.cash)} />
+        <Stat label="Invested" value={inr(st?.invested)} sub={`${st?.open_positions ?? 0} open position(s)`} />
+        <Stat label="Today's P&L" value={inr(st?.today_pnl, 2)} cls={tone(st?.today_pnl)} sub={`week ${inr(st?.week_pnl, 2)}`} />
+        <Stat label="Overall net P&L" value={inr(o?.net_pnl, 2)} cls={tone(o?.net_pnl)} sub={`charges ${inr(o?.charges, 2)}`} />
+        <Stat label="Win rate" value={o ? `${o.win_rate}%` : "-"} sub={`${o?.trades ?? 0} trades, PF ${o?.profit_factor ?? "-"}`} />
+        <Stat label="Max drawdown" value={inr(o?.max_drawdown, 0)} />
+        <Stat label="Expectancy / trade" value={inr(o?.expectancy, 2)} cls={tone(o?.expectancy)} />
+      </div>
+      <Card title="Equity curve"><Spark values={(eq.data ?? []).map((r) => r.equity)} /></Card>
+      <Card title="Live prices (live feed, refreshed every few seconds)">
+        <Table cols={["Symbol", "Last price", "Quote time"]}
+          rows={Object.entries(live?.prices ?? {}).map(([sym, q]: any) => [sym,
+            <span key="p" className={q.dir > 0 ? "text-up" : q.dir < 0 ? "text-down" : ""}>{q.dir > 0 ? "▲ " : q.dir < 0 ? "▼ " : ""}{q.ltp.toFixed(2)}</span>,
+            new Date(q.ts).toLocaleTimeString("en-IN")])} empty="Prices appear during market hours (09:15-15:30 IST)" />
+      </Card>
+      <Card title="Open positions">
+        <Table cols={["Symbol", "Strategy", "Qty", "Entry", "LTP", "Stop", "Target", "Unrealised"]}
+          rows={(live?.positions ?? []).map((p: any) => [p.symbol, p.strategy, p.qty, p.entry.toFixed(2), p.last_price.toFixed(2),
+            p.stop.toFixed(2), p.target.toFixed(2), <span key="u" className={tone(p.unrealised)}>{inr(p.unrealised, 2)}</span>])} empty="No open positions" />
+      </Card>
+      <Card title="Last decision cycle">
+        <div className="text-sm text-slate-400">{live?.last_cycle?.at ? `${live.last_cycle.at} · regime ${live.last_cycle.regime} · ${live.last_cycle.data_source}` : "No cycle has run yet (runs every 5 minutes during market hours)."}</div>
+        <ul className="mt-2 text-sm">{(live?.last_cycle?.decisions ?? []).map((d: any, i: number) => (
+          <li key={i}><b>{d.action}</b> {d.symbol} {d.strategy} — {d.reasoning}</li>))}</ul>
+      </Card>
+    </Page>
+  );
+}

@@ -1,0 +1,256 @@
+"""Groww Trade API implementation of the Broker interface (intraday MIS cash equity only).
+
+Credentials come from the environment (GROWW_API_KEY + GROWW_TOTP_SECRET or GROWW_API_SECRET) - never from code.
+Order placement is NEVER retried: any transport failure raises UncertainOrder and the caller reconciles through the
+order book using the idempotency tag (Groww `order_reference_id`).
+
+Response field names that the SDK docs do not pin down are read defensively (several candidate keys). They are
+marked UNVERIFIED until the first real order has been observed; run scripts/groww_check.py and test with ONE share.
+"""
+from __future__ import annotations
+
+import re
+import threading
+import time
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+from zoneinfo import ZoneInfo
+
+from ...trading.types import Quote
+from ..base import (Broker, BrokerError, BrokerOrder, BrokerPosition, OrderRejected, OrderRequest, RateLimited,
+                    SessionExpired, UncertainOrder)
+
+IST = ZoneInfo("Asia/Kolkata")
+
+_STATUS = {"COMPLETED": "COMPLETE", "EXECUTED": "COMPLETE", "FILLED": "COMPLETE", "COMPLETE": "COMPLETE",
+           "CANCELLED": "CANCELLED", "CANCELED": "CANCELLED", "REJECTED": "REJECTED", "FAILED": "REJECTED",
+           "TRIGGER_PENDING": "TRIGGER PENDING", "TRIGGER PENDING": "TRIGGER PENDING",
+           "NEW": "OPEN", "OPEN": "OPEN", "ACKED": "OPEN", "APPROVED": "OPEN", "MODIFIED": "OPEN",
+           "PARTIALLY_EXECUTED": "OPEN", "CANCELLATION_REQUESTED": "OPEN", "MODIFICATION_REQUESTED": "OPEN",
+           "DELIVERY_AWAITED": "OPEN"}
+_TYPE = {"MARKET": "ORDER_TYPE_MARKET", "LIMIT": "ORDER_TYPE_LIMIT", "SL": "ORDER_TYPE_STOP_LOSS",
+         "SL-M": "ORDER_TYPE_STOP_LOSS_MARKET"}
+
+
+def clean_tag(tag: str) -> str:
+    """Groww order_reference_id: 8-20 alphanumeric characters."""
+    t = re.sub(r"[^A-Za-z0-9]", "", tag)[:20]
+    return t.ljust(8, "0")
+
+
+def _first(d: Dict[str, Any], *keys: str, default: Any = None) -> Any:
+    for k in keys:
+        if k in d and d[k] not in (None, ""):
+            return d[k]
+    return default
+
+
+def _ts(v: Any) -> Optional[datetime]:
+    if not v:
+        return None
+    try:
+        t = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+        return t if t.tzinfo else t.replace(tzinfo=IST)
+    except ValueError:
+        return None
+
+
+def to_order(r: Dict[str, Any]) -> BrokerOrder:
+    raw = str(_first(r, "order_status", "status", default="OPEN")).upper()
+    return BrokerOrder(
+        order_id=str(_first(r, "groww_order_id", "order_id")), symbol=str(_first(r, "trading_symbol", "symbol", default="")),
+        side=str(_first(r, "transaction_type", default="")).upper(), qty=int(_first(r, "quantity", default=0)),
+        status=_STATUS.get(raw, "OPEN"), filled_qty=int(_first(r, "filled_quantity", default=0) or 0),
+        avg_price=float(_first(r, "average_fill_price", "average_price", "avg_price", default=0) or 0),
+        tag=str(_first(r, "order_reference_id", "reference_id", default="")),
+        order_type=str(_first(r, "order_type", default="")), price=_first(r, "price"),
+        trigger_price=_first(r, "trigger_price"), message=str(_first(r, "remark", "message", default="")),
+        ts=_ts(_first(r, "created_at", "order_timestamp", "exchange_time")))
+
+
+class GrowwClient:
+    """Rate-limited, error-mapped wrapper. Reads retried; writes never."""
+
+    def __init__(self, groww_api: Any, per_sec: float = 5.0):
+        self.g, self.per_sec, self._next, self._lock = groww_api, per_sec, 0.0, threading.Lock()
+        from growwapi.groww import exceptions as gx
+        self.gx = gx
+
+    def _wait(self) -> None:
+        with self._lock:
+            now = time.monotonic()
+            self._next = max(self._next, now) + 1.0 / self.per_sec
+            delay = self._next - 1.0 / self.per_sec - now
+        if delay > 0:
+            time.sleep(delay)
+
+    def read(self, fn: str, *a: Any, retries: int = 2, **kw: Any) -> Any:
+        last: Optional[Exception] = None
+        for i in range(retries + 1):
+            self._wait()
+            try:
+                return getattr(self.g, fn)(*a, **kw)
+            except self.gx.GrowwAPIAuthenticationException as e:
+                raise SessionExpired(str(e)) from e
+            except (self.gx.GrowwAPIBadRequestException, self.gx.GrowwAPINotFoundException,
+                    self.gx.GrowwAPIAuthorisationException) as e:
+                raise BrokerError(str(e)) from e
+            except self.gx.GrowwAPIRateLimitException as e:
+                last = RateLimited(str(e)); time.sleep(1.0 * (i + 1))
+            except Exception as e:
+                last = e; time.sleep(0.4 * (i + 1))
+        raise BrokerError(f"{fn} failed after retries: {last}")
+
+    def write(self, fn: str, **kw: Any) -> Any:
+        self._wait()
+        try:
+            return getattr(self.g, fn)(**kw)
+        except self.gx.GrowwAPIAuthenticationException as e:
+            raise SessionExpired(str(e)) from e
+        except (self.gx.GrowwAPIBadRequestException, self.gx.GrowwAPIAuthorisationException,
+                self.gx.GrowwAPINotFoundException) as e:
+            raise OrderRejected(str(e)) from e
+        except self.gx.GrowwAPIRateLimitException as e:
+            raise RateLimited(str(e)) from e
+        except Exception as e:                       # timeouts, resets, unknown: outcome unknown
+            raise UncertainOrder(f"{fn}: outcome unknown ({e})") from e
+
+
+def login(api_key: str, totp_secret: str = "", api_secret: str = "") -> Any:
+    """Official token flow only. TOTP secret = no daily approval; API secret = needs daily approval on Groww."""
+    from growwapi import GrowwAPI
+    if totp_secret:
+        import pyotp
+        token = GrowwAPI.get_access_token(api_key=api_key, totp=pyotp.TOTP(totp_secret).now())
+    elif api_secret:
+        token = GrowwAPI.get_access_token(api_key=api_key, secret=api_secret)
+    else:
+        raise BrokerError("set GROWW_TOTP_SECRET or GROWW_API_SECRET")
+    return GrowwAPI(token)
+
+
+class GrowwBroker(Broker):
+    name = "groww"
+    is_live = True
+
+    def __init__(self, client: GrowwClient):
+        self.c = client
+        self.g = client.g
+
+    # ---- account ----
+    def profile(self) -> Dict[str, Any]:
+        p = self.c.read("get_user_profile")
+        return {"user_id": p.get("vendor_user_id"), "ucc": p.get("ucc"), "nse_enabled": p.get("nse_enabled"),
+                "active_segments": p.get("active_segments", []), "broker": "groww"}
+
+    def funds(self) -> float:
+        return float(self.c.read("get_available_margin_details").get("clear_cash", 0.0))
+
+    def equity_ready(self) -> List[str]:
+        """Reasons this account cannot trade NSE cash equity (empty list = ready)."""
+        p, why = self.c.read("get_user_profile"), []
+        if not p.get("nse_enabled"):
+            why.append("NSE segment not enabled on the Groww account")
+        if "CASH" not in [s.upper() for s in p.get("active_segments", [])]:
+            why.append(f"cash-equity segment not active (active: {p.get('active_segments')})")
+        return why
+
+    # ---- market data ----
+    def quote(self, symbols: List[str]) -> Dict[str, Quote]:
+        out: Dict[str, Quote] = {}
+        now = datetime.now(IST)
+        for i in range(0, len(symbols), 50):
+            chunk = symbols[i:i + 50]
+            keys = tuple(f"NSE_{s}" for s in chunk)
+            r = self.c.read("get_ltp", exchange_trading_symbols=keys, segment=self.g.SEGMENT_CASH)
+            for s in chunk:
+                v = r.get(f"NSE_{s}")
+                if v is None:
+                    continue
+                out[s] = Quote(s, float(v["ltp"] if isinstance(v, dict) else v), now, source="groww")
+        return out
+
+    # ---- orders ----
+    def place_order(self, req: OrderRequest) -> str:
+        if req.product != "MIS":
+            raise OrderRejected("only MIS (intraday) is allowed")
+        g = self.g
+        if req.order_type not in _TYPE:
+            raise OrderRejected(f"unsupported order type {req.order_type}")
+        kw: Dict[str, Any] = dict(
+            trading_symbol=req.symbol, quantity=req.qty, validity=g.VALIDITY_DAY, exchange=g.EXCHANGE_NSE,
+            segment=g.SEGMENT_CASH, product=g.PRODUCT_MIS, order_type=getattr(g, _TYPE[req.order_type]),
+            transaction_type=g.TRANSACTION_TYPE_BUY if req.side == "BUY" else g.TRANSACTION_TYPE_SELL,
+            order_reference_id=clean_tag(req.tag) if req.tag else None)
+        if req.price is not None:
+            kw["price"] = req.price
+        if req.trigger_price is not None:
+            kw["trigger_price"] = req.trigger_price
+        r = self.c.write("place_order", **kw)
+        oid = _first(r, "groww_order_id")
+        if not oid:
+            raise UncertainOrder(f"place_order returned no order id: {r}")
+        return str(oid)
+
+    def modify_order(self, order_id, price=None, trigger_price=None, qty=None) -> str:
+        cur = self.get_order(order_id)
+        kw: Dict[str, Any] = dict(groww_order_id=order_id, segment=self.g.SEGMENT_CASH,
+                                  order_type=getattr(self.g, _TYPE.get(cur.order_type.replace("_", "-"), "ORDER_TYPE_LIMIT")),
+                                  quantity=qty or cur.qty)
+        if price is not None: kw["price"] = price
+        if trigger_price is not None: kw["trigger_price"] = trigger_price
+        self.c.write("modify_order", **kw)
+        return order_id
+
+    def cancel_order(self, order_id: str) -> None:
+        self.c.write("cancel_order", groww_order_id=order_id, segment=self.g.SEGMENT_CASH)
+
+    def get_order(self, order_id: str) -> BrokerOrder:
+        d = self.c.read("get_order_detail", segment=self.g.SEGMENT_CASH, groww_order_id=order_id)
+        if not d:
+            raise OrderRejected(f"order {order_id} not found")
+        return to_order(d)
+
+    def orders(self) -> List[BrokerOrder]:
+        out, page = [], 0
+        while page < 10:
+            r = self.c.read("get_order_list", page=page, page_size=50, segment=self.g.SEGMENT_CASH)
+            rows = _first(r, "order_list", "orders", default=[]) or []
+            out += [to_order(x) for x in rows]
+            if len(rows) < 50:
+                break
+            page += 1
+        return out
+
+    def find_by_tag(self, tag: str) -> Optional[BrokerOrder]:
+        want = clean_tag(tag)
+        for o in self.orders():
+            if o.tag == want:
+                return o
+        return None
+
+    def trades(self) -> List[Dict[str, Any]]:
+        res = []
+        for o in self.orders():
+            if o.filled_qty:
+                try:
+                    r = self.c.read("get_trade_list_for_order", groww_order_id=o.order_id, segment=self.g.SEGMENT_CASH)
+                    res += _first(r, "trade_list", "trades", default=[]) or []
+                except BrokerError:
+                    continue
+        return res
+
+    def positions(self) -> List[BrokerPosition]:
+        r = self.c.read("get_positions_for_user", segment=self.g.SEGMENT_CASH)
+        out = []
+        for p in _first(r, "positions", default=[]) or []:
+            q = int(_first(p, "quantity", "net_quantity", default=0) or 0)
+            if q:
+                out.append(BrokerPosition(str(_first(p, "trading_symbol", "symbol")), q,
+                                          float(_first(p, "net_price", "average_price", "avg_price", default=0) or 0),
+                                          product=str(_first(p, "product", default="MIS"))))
+        return out
+
+    def holdings(self) -> List[Dict[str, Any]]:
+        r = self.c.read("get_holdings_for_user")
+        return _first(r, "holdings", default=[]) or []

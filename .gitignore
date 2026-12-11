@@ -1,0 +1,39 @@
+# ---- secrets: never commit ----
+.env
+.env.*
+!.env.example
+!*.env.example
+.secrets/
+*.pem
+*.key
+*token*.json
+state.json
+# ---- local state / data ----
+*.db
+*.sqlite
+*.sqlite3
+*.pkl
+*.pickle
+data/
+logs/
+*.log
+paper_trades.csv
+# ---- environments / build ----
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+node_modules/
+.next/
+*.tsbuildinfo
+# ---- editor / OS / tooling ----
+.DS_Store
+.vscode/
+.idea/
+.claude/
+Claude outputs/
+# ---- bulky research artefacts (reproducible by the scripts) ----
+research/reports/**/*.pkl
+research/reports/*.log
+research/reports/*.time

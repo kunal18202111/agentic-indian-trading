@@ -1,0 +1,1 @@
+python scripts/validate_short.py > research/reports/validate_short.log 2>&1  2227.80s user 10.44s system 99% cpu 37:22.82 total

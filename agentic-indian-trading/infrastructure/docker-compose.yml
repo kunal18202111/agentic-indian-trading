@@ -1,0 +1,41 @@
+# docker compose -f infrastructure/docker-compose.yml up -d --build
+# Binds to localhost only. Live trading still requires the in-app live gate, owner PIN and your explicit confirmation.
+services:
+  postgres:
+    image: postgres:16
+    environment: { POSTGRES_USER: trading, POSTGRES_PASSWORD: trading, POSTGRES_DB: trading }
+    volumes: [pgdata:/var/lib/postgresql/data]
+    ports: ["127.0.0.1:5432:5432"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U trading"], interval: 5s, retries: 10 }
+  redis:
+    image: redis:7
+    ports: ["127.0.0.1:6379:6379"]
+  backend:
+    build: { context: .., dockerfile: backend/Dockerfile }
+    env_file: ../.env
+    environment:
+      DATABASE_URL: postgresql+psycopg://trading:trading@postgres:5432/trading
+      REDIS_URL: redis://redis:6379/0
+      SECRETS_DIR: /secrets
+    volumes: [../.secrets:/secrets]
+    depends_on: { postgres: { condition: service_healthy }, redis: { condition: service_started } }
+    ports: ["127.0.0.1:8000:8000"]
+  frontend:
+    build: { context: .., dockerfile: frontend/Dockerfile }
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: [backend]
+  prometheus:
+    image: prom/prometheus
+    volumes: [./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro]
+    ports: ["127.0.0.1:9090:9090"]
+  grafana:
+    image: grafana/grafana
+    ports: ["127.0.0.1:3001:3000"]
+    depends_on: [prometheus]
+  backup:
+    image: postgres:16
+    entrypoint: ["sh", "-c", "while true; do pg_dump -h postgres -U trading trading | gzip > /backups/trading_$$(date +%F).sql.gz; sleep 86400; done"]
+    environment: { PGPASSWORD: trading }
+    volumes: [../backups:/backups]
+    depends_on: { postgres: { condition: service_healthy } }
+volumes: { pgdata: {} }

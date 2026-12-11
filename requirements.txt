@@ -1,0 +1,10 @@
+pandas
+numpy
+yfinance
+anthropic
+langchain
+langchain-anthropic
+langchain-core
+langgraph
+growwapi
+pyotp

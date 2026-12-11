@@ -1,0 +1,2006 @@
+{
+ "mode": "control",
+ "summary": {
+  "trades": 200,
+  "wins": 84,
+  "losses": 116,
+  "win_rate_pct": 42.0,
+  "win_rate_95ci": [
+   35.2,
+   48.8
+  ],
+  "net_pnl": -1544.48,
+  "return_pct_on_capital": -3.09,
+  "profit_factor": 0.81,
+  "expectancy_per_trade": -7.72,
+  "expectancy_95ci": [
+   -26.59,
+   11.21
+  ],
+  "avg_win": 79.78,
+  "avg_loss": -71.09,
+  "charges": 1741.96,
+  "by_50": [
+   {
+    "trades": "1-50",
+    "win_rate": 36.0,
+    "net": -1759.49
+   },
+   {
+    "trades": "51-100",
+    "win_rate": 30.0,
+    "net": -1341.81
+   },
+   {
+    "trades": "101-150",
+    "win_rate": 54.0,
+    "net": 974.93
+   },
+   {
+    "trades": "151-200",
+    "win_rate": 48.0,
+    "net": 581.89
+   }
+  ],
+  "span": [
+   "2026-09-11 11:20:00+05:30",
+   "2026-11-27 15:10:00+05:30"
+  ]
+ },
+ "total_trades_available": 240,
+ "blocked_signals": 0,
+ "rules_learned": [],
+ "loss_postmortems": [
+  {
+   "trade_no": 2,
+   "symbol": "HINDUNILVR",
+   "setup": "orb",
+   "entry_ts": "2026-09-11 11:00:00+05:30",
+   "net": -145.1,
+   "R": -0.62,
+   "exit": "square-off",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 4,
+   "symbol": "IRFC",
+   "setup": "rsi2_dip",
+   "entry_ts": "2026-09-15 09:50:00+05:30",
+   "net": -0.98,
+   "R": -1.21,
+   "exit": "stop-loss",
+   "causes": [
+    "thin volume confirmation",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 5,
+   "symbol": "EXIDEIND",
+   "setup": "orb",
+   "entry_ts": "2026-09-15 09:35:00+05:30",
+   "net": -302.36,
+   "R": -1.22,
+   "exit": "stop-loss",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 6,
+   "symbol": "HCLTECH",
+   "setup": "orb",
+   "entry_ts": "2026-09-16 09:35:00+05:30",
+   "net": -83.22,
+   "R": -1.17,
+   "exit": "stop-loss",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 9,
+   "symbol": "ASIANPAINT",
+   "setup": "rsi2_dip",
+   "entry_ts": "2026-09-16 13:25:00+05:30",
+   "net": -14.24,
+   "R": -0.29,
+   "exit": "square-off",
+   "causes": [
+    "clean stop-out: setup simply failed"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 10,
+   "symbol": "PNB",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-09-16 13:25:00+05:30",
+   "net": -1.68,
+   "R": -0.72,
+   "exit": "square-off",
+   "causes": [
+    "thin volume confirmation"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 11,
+   "symbol": "BANKINDIA",
+   "setup": "orb",
+   "entry_ts": "2026-09-17 09:35:00+05:30",
+   "net": -127.56,
+   "R": -1.14,
+   "exit": "stop-loss",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 12,
+   "symbol": "HUDCO",
+   "setup": "orb",
+   "entry_ts": "2026-09-17 09:35:00+05:30",
+   "net": -298.15,
+   "R": -1.19,
+   "exit": "stop-loss",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 16,
+   "symbol": "MAXHEALTH",
+   "setup": "vwap_momentum",
+   "entry_ts": "2026-09-17 12:30:00+05:30",
+   "net": -4.34,
+   "R": -0.42,
+   "exit": "square-off",
+   "causes": [
+    "clean stop-out: setup simply failed"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 17,
+   "symbol": "INDHOTEL",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-09-17 13:10:00+05:30",
+   "net": -5.44,
+   "R": -0.07,
+   "exit": "square-off",
+   "causes": [
+    "clean stop-out: setup simply failed"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 21,
+   "symbol": "BANDHANBNK",
+   "setup": "vwap_momentum",
+   "entry_ts": "2026-09-21 09:50:00+05:30",
+   "net": -260.9,
+   "R": -1.04,
+   "exit": "abnormal-volatility",
+   "causes": [
+    "clean stop-out: setup simply failed"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 22,
+   "symbol": "HDFCAMC",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-09-21 13:25:00+05:30",
+   "net": -62.39,
+   "R": -0.25,
+   "exit": "square-off",
+   "causes": [
+    "clean stop-out: setup simply failed"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 23,
+   "symbol": "NTPC",
+   "setup": "vwap_momentum",
+   "entry_ts": "2026-09-21 13:25:00+05:30",
+   "net": -1.87,
+   "R": -0.57,
+   "exit": "square-off",
+   "causes": [
+    "clean stop-out: setup simply failed"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 25,
+   "symbol": "IOC",
+   "setup": "orb",
+   "entry_ts": "2026-09-22 09:50:00+05:30",
+   "net": -1.13,
+   "R": -0.82,
+   "exit": "abnormal-volatility",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 27,
+   "symbol": "DRREDDY",
+   "setup": "orb",
+   "entry_ts": "2026-09-22 09:35:00+05:30",
+   "net": -158.03,
+   "R": -0.67,
+   "exit": "square-off",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 30,
+   "symbol": "BAJAJFINSV",
+   "setup": "bb_bounce",
+   "entry_ts": "2026-09-23 11:00:00+05:30",
+   "net": -40.23,
+   "R": -0.72,
+   "exit": "square-off",
+   "causes": [
+    "clean stop-out: setup simply failed"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 31,
+   "symbol": "MFSL",
+   "setup": "orb",
+   "entry_ts": "2026-09-24 09:35:00+05:30",
+   "net": -90.56,
+   "R": -1.09,
+   "exit": "stop-loss",
+   "causes": [
+    "stopped out within 15 min (entry timing / stop too tight)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 32,
+   "symbol": "TATASTEEL",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-09-24 09:50:00+05:30",
+   "net": -6.87,
+   "R": -1.2,
+   "exit": "stop-loss",
+   "causes": [
+    "thin volume confirmation",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 33,
+   "symbol": "MAXHEALTH",
+   "setup": "orb",
+   "entry_ts": "2026-09-24 09:35:00+05:30",
+   "net": -80.88,
+   "R": -0.33,
+   "exit": "square-off",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 34,
+   "symbol": "HAVELLS",
+   "setup": "bb_bounce",
+   "entry_ts": "2026-09-24 09:50:00+05:30",
+   "net": -40.48,
+   "R": -0.62,
+   "exit": "square-off",
+   "causes": [
+    "thin volume confirmation",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 35,
+   "symbol": "IOC",
+   "setup": "orb",
+   "entry_ts": "2026-09-25 09:35:00+05:30",
+   "net": -197.68,
+   "R": -0.79,
+   "exit": "square-off",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 36,
+   "symbol": "JSWENERGY",
+   "setup": "vwap_momentum",
+   "entry_ts": "2026-09-28 12:30:00+05:30",
+   "net": -297.58,
+   "R": -1.2,
+   "exit": "stop-loss",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 38,
+   "symbol": "PETRONET",
+   "setup": "rsi2_dip",
+   "entry_ts": "2026-09-28 12:30:00+05:30",
+   "net": -3.25,
+   "R": -1.12,
+   "exit": "abnormal-volatility",
+   "causes": [
+    "thin volume confirmation",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 39,
+   "symbol": "LUPIN",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-09-29 10:45:00+05:30",
+   "net": -118.39,
+   "R": -0.48,
+   "exit": "square-off",
+   "causes": [
+    "thin volume confirmation",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 41,
+   "symbol": "BHEL",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-09-30 09:50:00+05:30",
+   "net": -20.05,
+   "R": -1.21,
+   "exit": "stop-loss",
+   "causes": [
+    "thin volume confirmation",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 44,
+   "symbol": "TATASTEEL",
+   "setup": "bb_bounce",
+   "entry_ts": "2026-09-30 10:50:00+05:30",
+   "net": -0.29,
+   "R": -0.16,
+   "exit": "trailing-stop",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 45,
+   "symbol": "IRFC",
+   "setup": "rsi2_dip",
+   "entry_ts": "2026-09-30 13:40:00+05:30",
+   "net": -0.97,
+   "R": -1.19,
+   "exit": "stop-loss",
+   "causes": [
+    "late-session entry, little time/momentum left",
+    "thin volume confirmation"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 46,
+   "symbol": "SAIL",
+   "setup": "rsi2_dip",
+   "entry_ts": "2026-09-30 13:40:00+05:30",
+   "net": -17.99,
+   "R": -1.22,
+   "exit": "stop-loss",
+   "causes": [
+    "late-session entry, little time/momentum left"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 47,
+   "symbol": "ADANIPORTS",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-09-30 09:50:00+05:30",
+   "net": -86.81,
+   "R": -0.37,
+   "exit": "square-off",
+   "causes": [
+    "thin volume confirmation",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 48,
+   "symbol": "BANKINDIA",
+   "setup": "bb_bounce",
+   "entry_ts": "2026-09-30 13:55:00+05:30",
+   "net": -0.99,
+   "R": -0.76,
+   "exit": "square-off",
+   "causes": [
+    "late-session entry, little time/momentum left",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 49,
+   "symbol": "KOTAKBANK",
+   "setup": "orb30",
+   "entry_ts": "2026-10-01 09:50:00+05:30",
+   "net": -28.28,
+   "R": -1.21,
+   "exit": "stop-loss",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 50,
+   "symbol": "UNIONBANK",
+   "setup": "orb",
+   "entry_ts": "2026-10-01 10:05:00+05:30",
+   "net": -2.37,
+   "R": -1.14,
+   "exit": "stop-loss",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 51,
+   "symbol": "PNB",
+   "setup": "supertrend_flip",
+   "entry_ts": "2026-10-01 11:50:00+05:30",
+   "net": -1.37,
+   "R": -1.21,
+   "exit": "stop-loss",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 52,
+   "symbol": "DLF",
+   "setup": "orb",
+   "entry_ts": "2026-10-01 09:40:00+05:30",
+   "net": -280.9,
+   "R": -1.14,
+   "exit": "stop-loss",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 53,
+   "symbol": "TCS",
+   "setup": "rsi2_dip",
+   "entry_ts": "2026-10-01 11:10:00+05:30",
+   "net": -25.16,
+   "R": -1.21,
+   "exit": "stop-loss",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 54,
+   "symbol": "IOC",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-10-05 09:50:00+05:30",
+   "net": -1.6,
+   "R": -1.2,
+   "exit": "stop-loss",
+   "causes": [
+    "thin volume confirmation"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 55,
+   "symbol": "WIPRO",
+   "setup": "orb",
+   "entry_ts": "2026-10-05 09:35:00+05:30",
+   "net": -210.53,
+   "R": -0.84,
+   "exit": "square-off",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 57,
+   "symbol": "JSWENERGY",
+   "setup": "orb",
+   "entry_ts": "2026-10-06 09:35:00+05:30",
+   "net": -196.8,
+   "R": -0.79,
+   "exit": "square-off",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 62,
+   "symbol": "FEDERALBNK",
+   "setup": "rsi2_dip",
+   "entry_ts": "2026-10-07 12:15:00+05:30",
+   "net": -2.23,
+   "R": -0.34,
+   "exit": "square-off",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 63,
+   "symbol": "CANBK",
+   "setup": "rsi2_dip",
+   "entry_ts": "2026-10-07 12:15:00+05:30",
+   "net": -0.81,
+   "R": -0.68,
+   "exit": "square-off",
+   "causes": [
+    "thin volume confirmation",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 64,
+   "symbol": "BANKBARODA",
+   "setup": "orb",
+   "entry_ts": "2026-10-08 09:35:00+05:30",
+   "net": -185.86,
+   "R": -0.75,
+   "exit": "square-off",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 65,
+   "symbol": "TRENT",
+   "setup": "orb",
+   "entry_ts": "2026-10-08 09:35:00+05:30",
+   "net": -74.54,
+   "R": -0.92,
+   "exit": "square-off",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 66,
+   "symbol": "PETRONET",
+   "setup": "orb",
+   "entry_ts": "2026-10-09 09:35:00+05:30",
+   "net": -192.66,
+   "R": -0.78,
+   "exit": "square-off",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 67,
+   "symbol": "UNIONBANK",
+   "setup": "orb",
+   "entry_ts": "2026-10-09 09:35:00+05:30",
+   "net": -33.15,
+   "R": -0.53,
+   "exit": "square-off",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 69,
+   "symbol": "EXIDEIND",
+   "setup": "orb",
+   "entry_ts": "2026-10-12 09:35:00+05:30",
+   "net": -303.27,
+   "R": -1.23,
+   "exit": "stop-loss",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 70,
+   "symbol": "UPL",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-10-12 10:00:00+05:30",
+   "net": -35.78,
+   "R": -1.2,
+   "exit": "stop-loss",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 71,
+   "symbol": "IEX",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-10-12 10:00:00+05:30",
+   "net": -1.28,
+   "R": -1.2,
+   "exit": "stop-loss",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 72,
+   "symbol": "HUDCO",
+   "setup": "orb30",
+   "entry_ts": "2026-10-12 10:00:00+05:30",
+   "net": -0.88,
+   "R": -0.24,
+   "exit": "square-off",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 73,
+   "symbol": "LICHSGFIN",
+   "setup": "orb",
+   "entry_ts": "2026-10-13 09:35:00+05:30",
+   "net": -86.09,
+   "R": -1.18,
+   "exit": "stop-loss",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 74,
+   "symbol": "ASHOKLEY",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-10-13 11:05:00+05:30",
+   "net": -85.47,
+   "R": -1.17,
+   "exit": "stop-loss",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 80,
+   "symbol": "BANKINDIA",
+   "setup": "orb",
+   "entry_ts": "2026-10-14 09:35:00+05:30",
+   "net": -0.1,
+   "R": -0.07,
+   "exit": "square-off",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 82,
+   "symbol": "IRCTC",
+   "setup": "orb",
+   "entry_ts": "2026-10-15 09:35:00+05:30",
+   "net": -298.84,
+   "R": -1.2,
+   "exit": "stop-loss",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 83,
+   "symbol": "WIPRO",
+   "setup": "rsi2_dip",
+   "entry_ts": "2026-10-15 11:20:00+05:30",
+   "net": -0.39,
+   "R": -0.22,
+   "exit": "square-off",
+   "causes": [
+    "thin volume confirmation"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 84,
+   "symbol": "APLAPOLLO",
+   "setup": "orb",
+   "entry_ts": "2026-10-16 09:45:00+05:30",
+   "net": -4.57,
+   "R": -0.02,
+   "exit": "square-off",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 85,
+   "symbol": "HCLTECH",
+   "setup": "vwap_momentum",
+   "entry_ts": "2026-10-16 09:50:00+05:30",
+   "net": -7.14,
+   "R": -0.52,
+   "exit": "square-off",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 86,
+   "symbol": "JINDALSTEL",
+   "setup": "orb",
+   "entry_ts": "2026-10-19 09:35:00+05:30",
+   "net": -249.6,
+   "R": -1.0,
+   "exit": "square-off",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 87,
+   "symbol": "OIL",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-10-19 09:50:00+05:30",
+   "net": -6.1,
+   "R": -0.34,
+   "exit": "square-off",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 88,
+   "symbol": "GMRAIRPORT",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-10-19 09:55:00+05:30",
+   "net": -0.24,
+   "R": -0.26,
+   "exit": "square-off",
+   "causes": [
+    "thin volume confirmation",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 89,
+   "symbol": "GMRAIRPORT",
+   "setup": "orb",
+   "entry_ts": "2026-10-21 09:35:00+05:30",
+   "net": -303.1,
+   "R": -1.22,
+   "exit": "stop-loss",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 90,
+   "symbol": "CANBK",
+   "setup": "rsi2_dip",
+   "entry_ts": "2026-10-21 09:55:00+05:30",
+   "net": -5.88,
+   "R": -1.21,
+   "exit": "stop-loss",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 91,
+   "symbol": "TATACHEM",
+   "setup": "bb_bounce",
+   "entry_ts": "2026-10-21 09:55:00+05:30",
+   "net": -303.93,
+   "R": -1.24,
+   "exit": "stop-loss",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 92,
+   "symbol": "PNB",
+   "setup": "rsi2_dip",
+   "entry_ts": "2026-10-21 10:15:00+05:30",
+   "net": -5.97,
+   "R": -1.21,
+   "exit": "stop-loss",
+   "causes": [
+    "thin volume confirmation",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 93,
+   "symbol": "TATAELXSI",
+   "setup": "orb",
+   "entry_ts": "2026-10-22 09:40:00+05:30",
+   "net": -126.56,
+   "R": -0.59,
+   "exit": "square-off",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 94,
+   "symbol": "IRCTC",
+   "setup": "orb",
+   "entry_ts": "2026-10-22 09:40:00+05:30",
+   "net": -73.14,
+   "R": -0.63,
+   "exit": "square-off",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 95,
+   "symbol": "COLPAL",
+   "setup": "orb",
+   "entry_ts": "2026-10-26 09:35:00+05:30",
+   "net": -21.71,
+   "R": -0.27,
+   "exit": "abnormal-volatility",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 98,
+   "symbol": "BANKBARODA",
+   "setup": "orb",
+   "entry_ts": "2026-10-26 10:00:00+05:30",
+   "net": -1.27,
+   "R": -0.02,
+   "exit": "square-off",
+   "causes": [
+    "clean stop-out: setup simply failed"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 99,
+   "symbol": "IRFC",
+   "setup": "orb30",
+   "entry_ts": "2026-10-26 10:00:00+05:30",
+   "net": -0.83,
+   "R": -0.87,
+   "exit": "square-off",
+   "causes": [
+    "thin volume confirmation"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 102,
+   "symbol": "IEX",
+   "setup": "orb",
+   "entry_ts": "2026-10-27 09:45:00+05:30",
+   "net": -1.25,
+   "R": -1.2,
+   "exit": "stop-loss",
+   "causes": [
+    "clean stop-out: setup simply failed"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 103,
+   "symbol": "BANKBARODA",
+   "setup": "orb",
+   "entry_ts": "2026-10-27 09:35:00+05:30",
+   "net": -194.4,
+   "R": -0.78,
+   "exit": "square-off",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 107,
+   "symbol": "RELIANCE",
+   "setup": "orb",
+   "entry_ts": "2026-10-28 09:45:00+05:30",
+   "net": -280.38,
+   "R": -1.17,
+   "exit": "stop-loss",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 110,
+   "symbol": "HINDALCO",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-10-28 11:00:00+05:30",
+   "net": -4.59,
+   "R": -0.51,
+   "exit": "square-off",
+   "causes": [
+    "thin volume confirmation",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 117,
+   "symbol": "BANKBARODA",
+   "setup": "rsi2_dip",
+   "entry_ts": "2026-10-30 09:50:00+05:30",
+   "net": -3.03,
+   "R": -0.63,
+   "exit": "square-off",
+   "causes": [
+    "thin volume confirmation",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 120,
+   "symbol": "HUDCO",
+   "setup": "vwap_momentum",
+   "entry_ts": "2026-11-02 09:50:00+05:30",
+   "net": -0.02,
+   "R": -0.01,
+   "exit": "abnormal-volatility",
+   "causes": [
+    "bought an extended move (RSI>70)"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 123,
+   "symbol": "IRFC",
+   "setup": "rsi2_dip",
+   "entry_ts": "2026-11-02 11:50:00+05:30",
+   "net": -0.35,
+   "R": -0.46,
+   "exit": "square-off",
+   "causes": [
+    "thin volume confirmation",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 124,
+   "symbol": "PNB",
+   "setup": "rsi2_dip",
+   "entry_ts": "2026-11-02 12:40:00+05:30",
+   "net": -0.61,
+   "R": -0.5,
+   "exit": "square-off",
+   "causes": [
+    "thin volume confirmation",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 125,
+   "symbol": "IDFCFIRSTB",
+   "setup": "orb",
+   "entry_ts": "2026-11-03 09:35:00+05:30",
+   "net": -293.66,
+   "R": -1.18,
+   "exit": "stop-loss",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 126,
+   "symbol": "BEL",
+   "setup": "vwap_momentum",
+   "entry_ts": "2026-11-03 11:15:00+05:30",
+   "net": -4.6,
+   "R": -1.21,
+   "exit": "stop-loss",
+   "causes": [
+    "clean stop-out: setup simply failed"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 127,
+   "symbol": "IRFC",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-11-03 10:15:00+05:30",
+   "net": -0.99,
+   "R": -1.28,
+   "exit": "stop-loss",
+   "causes": [
+    "thin volume confirmation"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 128,
+   "symbol": "GMRAIRPORT",
+   "setup": "rsi2_dip",
+   "entry_ts": "2026-11-03 12:50:00+05:30",
+   "net": -1.1,
+   "R": -1.2,
+   "exit": "stop-loss",
+   "causes": [
+    "thin volume confirmation"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 129,
+   "symbol": "HDFCAMC",
+   "setup": "vwap_momentum",
+   "entry_ts": "2026-11-03 11:15:00+05:30",
+   "net": -168.09,
+   "R": -0.69,
+   "exit": "square-off",
+   "causes": [
+    "clean stop-out: setup simply failed"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 130,
+   "symbol": "IEX",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-11-03 11:20:00+05:30",
+   "net": -1.08,
+   "R": -0.99,
+   "exit": "square-off",
+   "causes": [
+    "thin volume confirmation"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 131,
+   "symbol": "WIPRO",
+   "setup": "rsi2_dip",
+   "entry_ts": "2026-11-03 12:15:00+05:30",
+   "net": -1.55,
+   "R": -0.39,
+   "exit": "square-off",
+   "causes": [
+    "thin volume confirmation"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 134,
+   "symbol": "TATACHEM",
+   "setup": "orb",
+   "entry_ts": "2026-11-05 09:35:00+05:30",
+   "net": -290.98,
+   "R": -1.18,
+   "exit": "stop-loss",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 135,
+   "symbol": "BPCL",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-11-05 12:25:00+05:30",
+   "net": -3.83,
+   "R": -1.21,
+   "exit": "stop-loss",
+   "causes": [
+    "thin volume confirmation"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 136,
+   "symbol": "TATACONSUM",
+   "setup": "orb",
+   "entry_ts": "2026-11-05 09:35:00+05:30",
+   "net": -0.86,
+   "R": -0.02,
+   "exit": "square-off",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 137,
+   "symbol": "IRFC",
+   "setup": "orb",
+   "entry_ts": "2026-11-05 09:45:00+05:30",
+   "net": -0.52,
+   "R": -0.16,
+   "exit": "square-off",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 139,
+   "symbol": "TATASTEEL",
+   "setup": "vwap_momentum",
+   "entry_ts": "2026-11-05 13:35:00+05:30",
+   "net": -1.75,
+   "R": -0.48,
+   "exit": "square-off",
+   "causes": [
+    "late-session entry, little time/momentum left"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 146,
+   "symbol": "GODREJCP",
+   "setup": "orb",
+   "entry_ts": "2026-11-11 09:35:00+05:30",
+   "net": -69.94,
+   "R": -0.29,
+   "exit": "square-off",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 148,
+   "symbol": "CUMMINSIND",
+   "setup": "orb",
+   "entry_ts": "2026-11-12 09:35:00+05:30",
+   "net": -105.83,
+   "R": -0.5,
+   "exit": "abnormal-volatility",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 149,
+   "symbol": "SAIL",
+   "setup": "orb30",
+   "entry_ts": "2026-11-12 09:50:00+05:30",
+   "net": -1.97,
+   "R": -0.99,
+   "exit": "abnormal-volatility",
+   "causes": [
+    "bought an extended move (RSI>70)"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 150,
+   "symbol": "TATAELXSI",
+   "setup": "orb",
+   "entry_ts": "2026-11-12 09:35:00+05:30",
+   "net": -57.92,
+   "R": -0.61,
+   "exit": "square-off",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 151,
+   "symbol": "INDHOTEL",
+   "setup": "rsi2_dip",
+   "entry_ts": "2026-11-12 11:20:00+05:30",
+   "net": -25.98,
+   "R": -0.16,
+   "exit": "square-off",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 153,
+   "symbol": "NHPC",
+   "setup": "orb",
+   "entry_ts": "2026-11-13 09:40:00+05:30",
+   "net": -0.88,
+   "R": -1.14,
+   "exit": "stop-loss",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 154,
+   "symbol": "GMRAIRPORT",
+   "setup": "orb",
+   "entry_ts": "2026-11-13 09:40:00+05:30",
+   "net": -1.22,
+   "R": -1.22,
+   "exit": "stop-loss",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 155,
+   "symbol": "DLF",
+   "setup": "orb",
+   "entry_ts": "2026-11-13 09:35:00+05:30",
+   "net": -270.52,
+   "R": -1.12,
+   "exit": "stop-loss",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 156,
+   "symbol": "COFORGE",
+   "setup": "orb",
+   "entry_ts": "2026-11-13 09:35:00+05:30",
+   "net": -64.22,
+   "R": -1.24,
+   "exit": "stop-loss",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 158,
+   "symbol": "PNB",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-11-16 10:15:00+05:30",
+   "net": -1.74,
+   "R": -1.19,
+   "exit": "stop-loss",
+   "causes": [
+    "thin volume confirmation"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 159,
+   "symbol": "INDUSTOWER",
+   "setup": "orb",
+   "entry_ts": "2026-11-16 09:35:00+05:30",
+   "net": -300.03,
+   "R": -1.21,
+   "exit": "stop-loss",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 160,
+   "symbol": "IEX",
+   "setup": "bb_bounce",
+   "entry_ts": "2026-11-16 10:40:00+05:30",
+   "net": -0.18,
+   "R": -0.16,
+   "exit": "trailing-stop",
+   "causes": [
+    "thin volume confirmation",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 161,
+   "symbol": "BEL",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-11-16 10:15:00+05:30",
+   "net": -1.88,
+   "R": -0.47,
+   "exit": "square-off",
+   "causes": [
+    "thin volume confirmation"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 164,
+   "symbol": "CANBK",
+   "setup": "bb_bounce",
+   "entry_ts": "2026-11-16 13:40:00+05:30",
+   "net": -0.57,
+   "R": -0.43,
+   "exit": "square-off",
+   "causes": [
+    "late-session entry, little time/momentum left",
+    "thin volume confirmation",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 166,
+   "symbol": "IRCTC",
+   "setup": "orb",
+   "entry_ts": "2026-11-17 09:35:00+05:30",
+   "net": -5.47,
+   "R": -1.2,
+   "exit": "stop-loss",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 176,
+   "symbol": "APLAPOLLO",
+   "setup": "orb",
+   "entry_ts": "2026-11-19 09:35:00+05:30",
+   "net": -28.38,
+   "R": -0.44,
+   "exit": "square-off",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 178,
+   "symbol": "BANDHANBNK",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-11-20 09:50:00+05:30",
+   "net": -2.76,
+   "R": -1.18,
+   "exit": "stop-loss",
+   "causes": [
+    "clean stop-out: setup simply failed"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 180,
+   "symbol": "LICHSGFIN",
+   "setup": "vwap_momentum",
+   "entry_ts": "2026-11-20 12:45:00+05:30",
+   "net": -9.59,
+   "R": -0.15,
+   "exit": "trailing-stop",
+   "causes": [
+    "bought an extended move (RSI>70)"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 184,
+   "symbol": "JUBLFOOD",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-11-20 12:55:00+05:30",
+   "net": -22.07,
+   "R": -0.37,
+   "exit": "square-off",
+   "causes": [
+    "clean stop-out: setup simply failed"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 185,
+   "symbol": "BIOCON",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-11-20 13:30:00+05:30",
+   "net": -1.7,
+   "R": -0.47,
+   "exit": "square-off",
+   "causes": [
+    "thin volume confirmation"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 186,
+   "symbol": "SRF",
+   "setup": "orb",
+   "entry_ts": "2026-11-23 09:35:00+05:30",
+   "net": -276.27,
+   "R": -1.21,
+   "exit": "stop-loss",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 187,
+   "symbol": "NAUKRI",
+   "setup": "orb",
+   "entry_ts": "2026-11-23 09:40:00+05:30",
+   "net": -14.35,
+   "R": -1.15,
+   "exit": "stop-loss",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 189,
+   "symbol": "SRF",
+   "setup": "orb",
+   "entry_ts": "2026-11-25 09:35:00+05:30",
+   "net": -36.42,
+   "R": -1.17,
+   "exit": "stop-loss",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 191,
+   "symbol": "IOC",
+   "setup": "orb",
+   "entry_ts": "2026-11-25 09:35:00+05:30",
+   "net": -4.35,
+   "R": -0.33,
+   "exit": "square-off",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 193,
+   "symbol": "RECLTD",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-11-25 11:35:00+05:30",
+   "net": -1.01,
+   "R": -0.34,
+   "exit": "square-off",
+   "causes": [
+    "clean stop-out: setup simply failed"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 194,
+   "symbol": "HINDPETRO",
+   "setup": "rsi2_dip",
+   "entry_ts": "2026-11-25 13:55:00+05:30",
+   "net": -0.93,
+   "R": -0.04,
+   "exit": "square-off",
+   "causes": [
+    "late-session entry, little time/momentum left",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 195,
+   "symbol": "HUDCO",
+   "setup": "orb",
+   "entry_ts": "2026-11-26 09:35:00+05:30",
+   "net": -2.53,
+   "R": -1.13,
+   "exit": "stop-loss",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 196,
+   "symbol": "VEDL",
+   "setup": "orb",
+   "entry_ts": "2026-11-26 09:35:00+05:30",
+   "net": -53.17,
+   "R": -0.21,
+   "exit": "square-off",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 198,
+   "symbol": "IDFCFIRSTB",
+   "setup": "orb",
+   "entry_ts": "2026-11-27 09:40:00+05:30",
+   "net": -1.5,
+   "R": -1.15,
+   "exit": "stop-loss",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 202,
+   "symbol": "CANBK",
+   "setup": "orb",
+   "entry_ts": "2026-11-30 09:35:00+05:30",
+   "net": -16.94,
+   "R": -0.32,
+   "exit": "square-off",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 204,
+   "symbol": "IRCTC",
+   "setup": "orb",
+   "entry_ts": "2026-12-01 09:35:00+05:30",
+   "net": -165.1,
+   "R": -0.66,
+   "exit": "abnormal-volatility",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 205,
+   "symbol": "SBILIFE",
+   "setup": "orb",
+   "entry_ts": "2026-12-01 09:40:00+05:30",
+   "net": -47.83,
+   "R": -1.21,
+   "exit": "stop-loss",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 206,
+   "symbol": "IDFCFIRSTB",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-12-01 09:50:00+05:30",
+   "net": -1.03,
+   "R": -1.16,
+   "exit": "stop-loss",
+   "causes": [
+    "thin volume confirmation",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 207,
+   "symbol": "TATASTEEL",
+   "setup": "bb_bounce",
+   "entry_ts": "2026-12-01 09:50:00+05:30",
+   "net": -3.51,
+   "R": -0.53,
+   "exit": "square-off",
+   "causes": [
+    "thin volume confirmation",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 208,
+   "symbol": "IRCTC",
+   "setup": "rsi2_dip",
+   "entry_ts": "2026-12-01 10:10:00+05:30",
+   "net": -210.36,
+   "R": -0.88,
+   "exit": "square-off",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 210,
+   "symbol": "VOLTAS",
+   "setup": "orb",
+   "entry_ts": "2026-12-02 09:35:00+05:30",
+   "net": -292.65,
+   "R": -1.2,
+   "exit": "stop-loss",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 211,
+   "symbol": "UPL",
+   "setup": "supertrend_flip",
+   "entry_ts": "2026-12-02 12:40:00+05:30",
+   "net": -5.21,
+   "R": -0.41,
+   "exit": "square-off",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 212,
+   "symbol": "M&M",
+   "setup": "rsi2_dip",
+   "entry_ts": "2026-12-02 13:45:00+05:30",
+   "net": -17.01,
+   "R": -0.07,
+   "exit": "square-off",
+   "causes": [
+    "late-session entry, little time/momentum left",
+    "thin volume confirmation",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 213,
+   "symbol": "JSWENERGY",
+   "setup": "orb",
+   "entry_ts": "2026-12-03 09:35:00+05:30",
+   "net": -7.98,
+   "R": -1.13,
+   "exit": "stop-loss",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 214,
+   "symbol": "VEDL",
+   "setup": "orb",
+   "entry_ts": "2026-12-03 09:35:00+05:30",
+   "net": -3.66,
+   "R": -1.15,
+   "exit": "stop-loss",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 215,
+   "symbol": "AUROPHARMA",
+   "setup": "orb",
+   "entry_ts": "2026-12-03 09:35:00+05:30",
+   "net": -89.71,
+   "R": -0.37,
+   "exit": "abnormal-volatility",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 216,
+   "symbol": "RECLTD",
+   "setup": "rsi2_dip",
+   "entry_ts": "2026-12-03 09:55:00+05:30",
+   "net": -1.82,
+   "R": -0.31,
+   "exit": "square-off",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 217,
+   "symbol": "NHPC",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-12-03 10:00:00+05:30",
+   "net": -0.56,
+   "R": -0.71,
+   "exit": "square-off",
+   "causes": [
+    "thin volume confirmation",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 219,
+   "symbol": "GMRAIRPORT",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-12-03 13:30:00+05:30",
+   "net": -0.41,
+   "R": -0.41,
+   "exit": "square-off",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 220,
+   "symbol": "PRESTIGE",
+   "setup": "orb",
+   "entry_ts": "2026-12-04 09:40:00+05:30",
+   "net": -24.53,
+   "R": -1.15,
+   "exit": "stop-loss",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 222,
+   "symbol": "TATACHEM",
+   "setup": "orb",
+   "entry_ts": "2026-12-04 09:35:00+05:30",
+   "net": -271.55,
+   "R": -1.12,
+   "exit": "stop-loss",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 223,
+   "symbol": "LICHSGFIN",
+   "setup": "rsi2_dip",
+   "entry_ts": "2026-12-04 11:25:00+05:30",
+   "net": -22.01,
+   "R": -1.2,
+   "exit": "stop-loss",
+   "causes": [
+    "thin volume confirmation",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 226,
+   "symbol": "BHEL",
+   "setup": "orb",
+   "entry_ts": "2026-12-07 09:35:00+05:30",
+   "net": -235.98,
+   "R": -0.95,
+   "exit": "square-off",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 227,
+   "symbol": "BIOCON",
+   "setup": "orb",
+   "entry_ts": "2026-12-07 09:35:00+05:30",
+   "net": -22.67,
+   "R": -0.21,
+   "exit": "square-off",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 230,
+   "symbol": "SBIN",
+   "setup": "orb",
+   "entry_ts": "2026-12-08 09:35:00+05:30",
+   "net": -75.2,
+   "R": -1.17,
+   "exit": "stop-loss",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 231,
+   "symbol": "TATACHEM",
+   "setup": "orb",
+   "entry_ts": "2026-12-08 09:35:00+05:30",
+   "net": -301.14,
+   "R": -1.21,
+   "exit": "stop-loss",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 232,
+   "symbol": "NMDC",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-12-08 10:00:00+05:30",
+   "net": -0.08,
+   "R": -0.12,
+   "exit": "abnormal-volatility",
+   "causes": [
+    "thin volume confirmation"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 234,
+   "symbol": "ONGC",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-12-08 13:50:00+05:30",
+   "net": -3.39,
+   "R": -0.75,
+   "exit": "abnormal-volatility",
+   "causes": [
+    "late-session entry, little time/momentum left",
+    "thin volume confirmation",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 235,
+   "symbol": "INFY",
+   "setup": "rsi2_dip",
+   "entry_ts": "2026-12-08 12:05:00+05:30",
+   "net": -62.25,
+   "R": -1.24,
+   "exit": "stop-loss",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 237,
+   "symbol": "MANAPPURAM",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-12-08 14:15:00+05:30",
+   "net": -99.9,
+   "R": -0.53,
+   "exit": "square-off",
+   "causes": [
+    "late-session entry, little time/momentum left",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 238,
+   "symbol": "PETRONET",
+   "setup": "orb",
+   "entry_ts": "2026-12-09 09:35:00+05:30",
+   "net": -53.11,
+   "R": -0.21,
+   "exit": "end-of-data",
+   "causes": [
+    "bought an extended move (RSI>70)",
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 239,
+   "symbol": "COALINDIA",
+   "setup": "orb",
+   "entry_ts": "2026-12-09 09:35:00+05:30",
+   "net": -19.11,
+   "R": -0.26,
+   "exit": "end-of-data",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  },
+  {
+   "trade_no": 240,
+   "symbol": "IRFC",
+   "setup": "ema_pullback",
+   "entry_ts": "2026-12-09 10:05:00+05:30",
+   "net": -2.17,
+   "R": -0.91,
+   "exit": "end-of-data",
+   "causes": [
+    "choppy/sideways market"
+   ],
+   "lesson_applied": []
+  }
+ ]
+}
