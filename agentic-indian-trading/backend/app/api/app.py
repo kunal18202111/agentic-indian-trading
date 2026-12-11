@@ -313,9 +313,35 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
                 log.exception("options agent loop failed")
             await asyncio.sleep(10)
 
+    session_mgr = None
+    if settings.session_manager_enabled and settings.groww_api_key and settings.groww_totp_secret:
+        from ..ops.session import SessionManager
+
+        def _login():
+            return GrowwBroker(GrowwClient(groww_login(settings.groww_api_key, settings.groww_totp_secret or "", settings.groww_api_secret or "")))
+
+        def _install(b):
+            why = b.equity_ready()
+            if why:
+                raise RuntimeError("; ".join(why))
+            system.live_broker = b
+            system.startup_reconcile(b)
+
+        session_mgr = SessionManager(login=_login, probe=lambda b: b.funds(), install=_install,
+                                     alert=lambda t, m, lvl="info": notifier.send(t, m, lvl), engage_kill=lambda r: system.kill.engage(r))
+
+    async def session_loop():
+        while True:
+            try:
+                await asyncio.wait_for(asyncio.to_thread(session_mgr.tick, datetime.now(IST)), timeout=60)
+            except Exception:
+                log.exception("session loop failed")
+            await asyncio.sleep(60)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         btask = otask = rtask = dtask = atask = None
+        stask = asyncio.create_task(session_loop()) if (run_background and session_mgr) else None
         if run_background:
             runner.start()
             btask = asyncio.create_task(board_loop())
@@ -324,7 +350,7 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
             dtask = asyncio.create_task(desk_loop())
             atask = asyncio.create_task(optagent_loop()) if optagent else None
         yield
-        for t_ in (btask, otask, rtask, dtask, atask):
+        for t_ in (btask, otask, rtask, dtask, atask, stask):
             if t_:
                 t_.cancel()
         await runner.stop()

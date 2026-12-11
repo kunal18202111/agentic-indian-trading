@@ -18,7 +18,8 @@ observed with a real account. No amount of code review replaces those.
 
 ## C. Account / infrastructure
 - [ ] Capital sized so ONE lot fits the 1% budget (NIFTY lot 65: roughly Rs 3.3 lakh on stop-loss risk, Rs 14 lakh on whole-premium risk)
-- [ ] Mumbai VPS, static IP registered with Groww if required, algo-ID tagging done if required
+- [ ] Mumbai VPS per `DEPLOY_VPS.md`: `DEPLOY_ENV=vps`, static IP registered with Groww if required, algo-ID tagging done if required
+- [ ] Drills in `DEPLOY_VPS.md` done and dated (kill, app-down alert, bad-TOTP lockout, flatten dry run, reboot)
 - [ ] Telegram alerts tested; health timer firing; `flatten.py` dry-run tested; kill switch tested
 - [ ] First live order is ONE lot with per-order confirmation ON; the first real OCO is inspected in the Groww app
 

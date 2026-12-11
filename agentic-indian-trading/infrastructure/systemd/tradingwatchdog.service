@@ -1,0 +1,8 @@
+[Unit]
+Description=Trading app watchdog (one shot)
+[Service]
+Type=oneshot
+User=trader
+EnvironmentFile=/etc/trading/env
+Environment=TZ=Asia/Kolkata
+ExecStart=/opt/agentic-indian-trading/.venv/bin/python /opt/agentic-indian-trading/backend/scripts/watchdog.py

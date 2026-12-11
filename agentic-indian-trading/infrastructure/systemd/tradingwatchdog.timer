@@ -1,0 +1,7 @@
+[Unit]
+Description=Run the trading watchdog every minute
+[Timer]
+OnBootSec=60
+OnUnitActiveSec=60
+[Install]
+WantedBy=timers.target

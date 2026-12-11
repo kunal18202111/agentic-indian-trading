@@ -1,0 +1,20 @@
+# /etc/systemd/system/tradingapp.service - the main trading backend on the Mumbai VPS (127.0.0.1 only; put nginx/Tailscale in front for the dashboard)
+[Unit]
+Description=Agentic Indian Trading (backend)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=trader
+WorkingDirectory=/opt/agentic-indian-trading/backend
+EnvironmentFile=/etc/trading/env
+Environment=DEPLOY_ENV=vps TZ=Asia/Kolkata
+ExecStart=/opt/agentic-indian-trading/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=full
+ReadWritePaths=/opt/agentic-indian-trading/data
+
+[Install]
+WantedBy=multi-user.target

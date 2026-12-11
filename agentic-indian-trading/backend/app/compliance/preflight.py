@@ -23,8 +23,8 @@ ATTESTATIONS: Dict[str, str] = {
                             "rules require. Enter that IP as the note.",
     "algo_requirements": "I have checked my broker's and the exchange's CURRENT requirements for client-developed "
                          "algos (registration / algo-ID tagging / order-rate thresholds) and this setup satisfies them.",
-    "hosting_ack": "I understand this runs on my own computer, that downtime or sleep can leave positions unmanaged, "
-                   "and I accept that risk.",
+    "hosting_ack": "Live orders come ONLY from my Mumbai VPS with the registered static IP, never from my Mac or home connection; "
+                   "I accept that VPS downtime can leave positions unmanaged and I have the watchdog and flatten script set up.",
     "personal_use": "This system trades only my own account, and I will not provide signals or run it for anyone else.",
 }
 
@@ -40,8 +40,9 @@ class ComplianceService:
     KEY = "compliance"
 
     def __init__(self, db: Database, audit: AuditLog, get_cfg: Callable[[], TradingConfig],
-                 public_ip: Callable[[], Optional[str]] = lambda: None):
+                 public_ip: Callable[[], Optional[str]] = lambda: None, host_probe: Optional[Callable[[], dict]] = None):
         self.db, self.audit, self.get_cfg, self.public_ip = db, audit, get_cfg, public_ip
+        self.host_probe = host_probe
 
     def _load(self) -> Dict[str, dict]:
         with self.db.session() as s:
@@ -89,6 +90,8 @@ class ComplianceService:
             cur = self.public_ip()
             out.append(Check("static_ip_matches", cur == reg,
                              f"current public IP {cur or 'unknown'} vs registered {reg}"))
+        from ..ops.hosting import host_check, default_probe
+        out.append(host_check(self.host_probe or default_probe))
         cfg = self.get_cfg()
         out.append(Check("order_rate_within_limit", cfg.max_orders_per_min <= MAX_ORDERS_PER_MIN_CEILING,
                          f"{cfg.max_orders_per_min}/min configured, ceiling {MAX_ORDERS_PER_MIN_CEILING}/min"))

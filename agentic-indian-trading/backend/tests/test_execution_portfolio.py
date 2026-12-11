@@ -149,7 +149,8 @@ def test_positions_survive_restart_and_reconcile_detects_mismatch(tmp_path):
 # ---- compliance / live gate ----
 def gate_world(tmp_path, pin="1234"):
     w = World(tmp_path, mode="RESEARCH")
-    comp = ComplianceService(w.db, w.audit, lambda: w.cfg.config, public_ip=lambda: "1.2.3.4")
+    comp = ComplianceService(w.db, w.audit, lambda: w.cfg.config, public_ip=lambda: "1.2.3.4",
+                             host_probe=lambda: {"deploy_env": "vps", "platform": "linux"})
     class FakeLive:
         is_live = True
         def profile(self): return {"user_id": "AB1234"}
