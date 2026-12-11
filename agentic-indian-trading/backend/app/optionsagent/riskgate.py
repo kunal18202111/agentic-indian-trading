@@ -260,10 +260,11 @@ class RiskGate:
 
     @staticmethod
     def _defined_risk(plan: Plan) -> bool:
-        longs = [l for l in plan.legs if l.side == "BUY"]
+        """A short leg is defined-risk only if a long leg of the SAME kind (same set, so same expiry) covers it with at least its quantity:
+        a long at a farther strike caps the loss at the width (credit spread / condor wing), a long at a nearer strike covers it outright
+        (debit spread). A short with no such long is naked."""
         for sh in (l for l in plan.legs if l.side == "SELL"):
-            far = (lambda b: b.strike > sh.strike) if sh.kind == "CE" else (lambda b: b.strike < sh.strike)
-            if not any(b.kind == sh.kind and far(b) for b in longs):
+            if not any(b.side == "BUY" and b.kind == sh.kind and b.strike != sh.strike for b in plan.legs):
                 return False
         return True
 

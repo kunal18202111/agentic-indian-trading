@@ -104,8 +104,10 @@ def test_naked_short_is_vetoed_and_defined_risk_spreads_are_allowed():
     assert "naked" in rejected(gate(), p=naked)
     ok = plan(structure="CREDIT_SPREAD", legs=[Leg("NIFTY26DEC23900PE", "BUY", "PE", 23900, 40.0), Leg("NIFTY26DEC24000PE", "SELL", "PE", 24000, 100.0)])
     assert gate().decide(ok, snap()).approved
-    wrong_side = plan(legs=[Leg("NIFTY26DEC24100PE", "BUY", "PE", 24100, 150.0), Leg("NIFTY26DEC24000PE", "SELL", "PE", 24000, 100.0)])
-    assert "naked" in rejected(gate(), p=wrong_side)           # the 'wing' is on the wrong side: the short is unprotected
+    bear_put = plan(structure="DEBIT_SPREAD", legs=[Leg("NIFTY26DEC24100PE", "BUY", "PE", 24100, 150.0), Leg("NIFTY26DEC24000PE", "SELL", "PE", 24000, 100.0)])
+    assert gate().decide(bear_put, snap()).approved          # long put at the higher strike fully covers the short put: defined risk
+    wrong_kind = plan(legs=[Leg("NIFTY26DEC24100CE", "BUY", "CE", 24100, 150.0), Leg("NIFTY26DEC24000PE", "SELL", "PE", 24000, 100.0)])
+    assert "naked" in rejected(gate(), p=wrong_kind)          # a call does not cover a short put
 
 
 def test_price_band_circuit_and_live_requires_band():

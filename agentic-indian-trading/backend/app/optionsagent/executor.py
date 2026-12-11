@@ -41,6 +41,7 @@ class ExecCfg:
     be_after_r: float = 1.0                # trail to breakeven after +1R
     trail_atr_mult: float = 1.0            # then trail by this x ATR(underlying) x |delta|
     fill_timeout_s: float = 8.0
+    entry_buffer_pct: float = 1.0          # marketable buffer on entry limits (BUY above / SELL below the quote); you still fill at the touch
     poll_s: float = 0.5
     exit_attempts: int = 4
     reconcile_every_s: float = 300.0
@@ -180,7 +181,9 @@ class OptionExecutor:
         try:
             for i in order:
                 l, pl = legs[i], plan.legs[i]
-                o = self._send(l.symbol, l.side, units, pl.price, self._tag(pid, f"e{i}"))
+                buf = max(pl.price * self.cfg.entry_buffer_pct / 100, 2 * TICK)
+                lim = round(round((pl.price + buf if l.side == "BUY" else max(pl.price - buf, TICK)) / TICK) * TICK, 2)
+                o = self._send(l.symbol, l.side, units, lim, self._tag(pid, f"e{i}"))
                 l.qty, l.entry_px = o.filled_qty, (o.avg_price or pl.price)
                 filled[i] = o.filled_qty
                 if o.filled_qty == 0:
@@ -451,7 +454,8 @@ class OptionExecutor:
         pos.pnl = round(gross - pos.costs, 2)
         pos.state, pos.exit_reason, pos.exit_ts = "CLOSED", reason, now.isoformat()
         self.closed.append({"id": pos.id, "underlying": pos.underlying, "structure": pos.structure, "pnl": pos.pnl, "reason": reason,
-                            "closed_at": now, "gross": round(gross, 2), "costs": round(pos.costs, 2)})
+                            "closed_at": now, "gross": round(gross, 2), "costs": round(pos.costs, 2),
+                            "risk": round(pos.r0 * pos.units, 2), "r": round(pos.pnl / (pos.r0 * pos.units), 4) if pos.r0 > 0 else None})
         self.positions.pop(pos.id, None)
         self.audit("opt_exit", {"id": pos.id, "reason": reason, "pnl": pos.pnl})
         self._save()
