@@ -12,7 +12,7 @@ the IP you registered); the rest is on you and I have not verified it with Groww
 4. Secrets only in `/etc/trading/env` (mode 600, owner trader): `GROWW_API_KEY`, `GROWW_TOTP_SECRET`, `OWNER_PIN`, `TELEGRAM_BOT_TOKEN`,
    `TELEGRAM_CHAT_ID`, optional `HEALTHCHECK_PING_URL`, `SESSION_MANAGER_ENABLED=true`. Never `OPTIONS_LIVE_ENABLED`.
 5. `cp infrastructure/systemd/trading*.service infrastructure/systemd/tradingwatchdog.timer /etc/systemd/system/`
-   `systemctl enable --now tradingapp tradingwatchdog.timer` (+ the opt* units if you run the options agent).
+   `systemctl enable --now tradingapp eqrecorder tradingwatchdog.timer` (+ the opt* units if you run the options agent).
 6. Backups: nightly `sqlite3 data/trading.db ".backup /var/backups/trading-$(date +%F).db"` + copy off the box; `data/` holds the audit chain.
 7. Dead-man switch: create a check at healthchecks.io (or similar) with a 5-minute period; put its URL in `HEALTHCHECK_PING_URL`. The watchdog
    pings it only when healthy, so a dead VPS alerts you from outside.

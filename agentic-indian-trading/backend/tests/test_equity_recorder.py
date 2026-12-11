@@ -45,3 +45,15 @@ def test_quality_report_needs_coverage(tmp_path):
 def test_universe_loader(tmp_path):
     p = tmp_path / "u.txt"; p.write_text("# c\nabc\nDEF # x\n\nabc\n")
     assert load_universe(p) == ["ABC", "DEF"]
+
+def test_heartbeat_and_watchdog_rules(tmp_path):
+    import importlib.util, json
+    r = mk(tmp_path); hb = tmp_path / "hb.json"
+    r.tick(T); r.heartbeat(hb, T)
+    d = json.loads(hb.read_text()); assert d["quote_rows"] == 2 and d["progress_at"] and d["in_session"]
+    spec = importlib.util.spec_from_file_location("wd", "scripts/watchdog.py"); wd = importlib.util.module_from_spec(spec); spec.loader.exec_module(wd)
+    assert wd.evaluate_recorder(d, T + timedelta(seconds=30)) == []
+    assert any("heartbeat" in x for x in wd.evaluate_recorder(d, T + timedelta(minutes=5)))               # stale heartbeat
+    r.heartbeat(hb, T + timedelta(minutes=20)); d2 = json.loads(hb.read_text())                           # alive, but no new quotes
+    assert any("no quotes" in x for x in wd.evaluate_recorder(d2, T + timedelta(minutes=20, seconds=5)))
+    assert wd.evaluate_recorder(None, T)

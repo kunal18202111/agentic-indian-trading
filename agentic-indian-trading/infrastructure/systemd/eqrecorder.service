@@ -1,0 +1,19 @@
+# /etc/systemd/system/eqrecorder.service - read-only equity bar/quote recorder (separate process: survives trading-app crashes)
+[Unit]
+Description=Equity bar and quote recorder
+After=network-online.target
+
+[Service]
+User=trader
+WorkingDirectory=/opt/agentic-indian-trading/backend
+EnvironmentFile=/etc/trading/env
+Environment=TZ=Asia/Kolkata
+ExecStart=/opt/agentic-indian-trading/.venv/bin/python scripts/record_equity.py
+Restart=always
+RestartSec=20
+NoNewPrivileges=true
+ProtectSystem=full
+ReadWritePaths=/opt/agentic-indian-trading/data
+
+[Install]
+WantedBy=multi-user.target

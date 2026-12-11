@@ -12,6 +12,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 import pandas as pd
 
+from ..state_store import atomic_write_json
 from .recorder import CLOSE, IST, OPEN, BarRecorder, Store
 
 log = logging.getLogger("eqrecorder")
@@ -105,6 +106,18 @@ class EquityRecorder:
                 self.flush(now)
         except Exception as e:
             self._err(f"tick: {e}")
+
+    def heartbeat(self, path: Path, now: datetime) -> None:
+        """Liveness + progress for the external watchdog. `progress_at` only moves when new quote rows were actually captured."""
+        try:
+            n = now.astimezone(IST)
+            if self.stats["quote_rows"] != getattr(self, "_hb_rows", -1):
+                self._hb_rows, self._progress_at = self.stats["quote_rows"], n.isoformat(timespec="seconds")
+            atomic_write_json(path, {"at": n.isoformat(timespec="seconds"), "in_session": self.in_session(now), "quote_rows": self.stats["quote_rows"],
+                                     "bar_rows": self.stats["bar_rows"], "errors": self.stats["errors"], "last_error": self.stats["last_error"],
+                                     "progress_at": getattr(self, "_progress_at", None), "symbols": len(self.symbols)})
+        except Exception as e:
+            log.warning("heartbeat: %s", e)
 
     def _err(self, msg: str) -> None:
         self.stats["errors"] += 1; self.stats["last_error"] = msg[:200]

@@ -19,5 +19,6 @@ rec = EquityRecorder(store, md.quotes, lambda s: md.candles(s, "1m", 1), syms)
 if a.once:
     rec.tick(datetime.now(IST), force=True); rec.flush(datetime.now(IST))
     print(rec.stats); print(equity_quality_report(store, datetime.now(IST).date(), syms)); sys.exit()
+HB = ROOT / "data" / "eqrecorder_heartbeat.json"
 while True:
-    now = datetime.now(IST); rec.tick(now); time.sleep(5)
+    now = datetime.now(IST); rec.tick(now); rec.heartbeat(HB, now); time.sleep(5)

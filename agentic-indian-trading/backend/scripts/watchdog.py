@@ -30,12 +30,36 @@ def evaluate(h, now, disk_free):
     return p
 
 
+def evaluate_recorder(hb, now, max_age_s=120, max_stall_s=600):
+    """Pure: equity-recorder heartbeat JSON (or None) -> problems. The process heartbeats 24/7; progress is only required in session."""
+    if hb is None:
+        return ["equity recorder: no heartbeat file (not running?)"]
+    p = []
+    try:
+        age = (now - datetime.fromisoformat(hb["at"])).total_seconds()
+    except Exception:
+        return ["equity recorder: unreadable heartbeat"]
+    if age > max_age_s:
+        p.append(f"equity recorder heartbeat {int(age)}s old (stopped or hung)")
+    elif hb.get("in_session"):
+        pa = hb.get("progress_at")
+        stall = (now - datetime.fromisoformat(pa)).total_seconds() if pa else None
+        if stall is None or stall > max_stall_s:
+            p.append(f"equity recorder captured no quotes for {'the whole session' if stall is None else str(int(stall)) + 's'}" + (f" (last error: {hb['last_error']})" if hb.get("last_error") else ""))
+    return p
+
+
 def main():
     try:
         h = json.loads(urllib.request.urlopen(BASE + "/api/health", timeout=8).read())
     except Exception:
         h = None
     problems = evaluate(h, datetime.now(IST), shutil.disk_usage(ROOT).free)
+    if os.environ.get("WATCH_EQRECORDER") == "1":
+        hbp = ROOT / "data" / "eqrecorder_heartbeat.json"
+        try: hb = json.loads(hbp.read_text())
+        except Exception: hb = None
+        problems += evaluate_recorder(hb, datetime.now(IST))
     if problems:
         msg = "TRADING APP: " + "; ".join(problems)
         print(msg)
