@@ -142,7 +142,7 @@ def test_paper_cycle_end_to_end_and_agent_failures_degrade_to_no_trade(tmp_path)
     assert sysm.audit.verify()
     journal = sysm.pm.journal("PAPER")
     assert journal, "paper cycle should have opened and closed at least one trade"
-    assert all(t.exit_reason in ("stop-loss", "stop-loss (broker order)", "trailing-stop", "target", "square-off", "momentum-reversal", "abnormal-volatility") for t in journal)
+    assert all(t.exit_reason in ("stop-loss", "stop-loss (broker order)", "target (broker order)", "trailing-stop", "target", "square-off", "momentum-reversal", "abnormal-volatility") for t in journal)
     assert all(abs(t.net_pnl - (t.gross_pnl - t.charges)) <= 0.02 for t in journal)
     # every agent ran and none is permanently broken
     assert all(a.last_run for a in sysm.agents[:7]), [a.name for a in sysm.agents if not a.last_run]

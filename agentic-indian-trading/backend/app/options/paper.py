@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 from ..agents import confirm
+from ..state_store import atomic_write_json, read_json
 from ..strategies import indicators as ind
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -106,7 +107,9 @@ class OptPos:
 
 
 class OptionsPaper:
-    def __init__(self, vix_fn: Callable[[], float], bars_fn: Callable[[str], pd.DataFrame], spot_fn: Callable[[str], float], cfg: Optional[dict] = None):
+    def __init__(self, vix_fn: Callable[[], float], bars_fn: Callable[[str], pd.DataFrame], spot_fn: Callable[[str], float], cfg: Optional[dict] = None,
+                 store: Any = None):
+        self.store = store                      # a DbJsonStore (SQLite) in the app; None falls back to an atomically written JSON file
         self.vix_fn, self.bars_fn, self.spot_fn = vix_fn, bars_fn, spot_fn
         self._cfg_src = cfg                      # None, a dict of overrides, or a callable returning the live settings (TradingConfig.options_view)
         self.desk_gate: Optional[Callable[[str, str], tuple]] = None      # (index, "UP"/"DOWN") -> (ok, why)
@@ -121,15 +124,20 @@ class OptionsPaper:
         return {**DEFAULTS, **src}
 
     # ---- persistence
+    EMPTY = {"positions": [], "trades": [], "day": {"date": None, "trades": 0, "pnl": 0.0}}
+
     def _load(self) -> Dict[str, Any]:
-        if STATE.exists():
-            try: return json.load(open(STATE))
-            except Exception: pass
-        return {"positions": [], "trades": [], "day": {"date": None, "trades": 0, "pnl": 0.0}}
+        if self.store is not None:
+            v = self.store.load(None)
+        else:
+            v = read_json(STATE)
+        return v if isinstance(v, dict) and "positions" in v else json.loads(json.dumps(self.EMPTY))
 
     def _save(self) -> None:
-        STATE.parent.mkdir(exist_ok=True)
-        json.dump(self.state, open(STATE, "w"), indent=1, default=str)
+        if self.store is not None:
+            self.store.save(self.state)
+        else:
+            atomic_write_json(STATE, self.state)
 
     def _note(self, msg: str) -> None:
         self.log = ([f"{datetime.now(IST).strftime('%H:%M:%S')} {msg}"] + self.log)[:40]

@@ -96,3 +96,21 @@ class Broker(ABC):
             if o.tag == tag:
                 return o
         return None
+
+    # ---- protection: the broker-side stop (and target) that guards an open intraday position ----
+    # Adapters with a native one-cancels-other order (Groww OCO) override these. The defaults degrade to a plain stop-loss order.
+    def place_protection(self, symbol: str, side: str, qty: int, stop: float, target: Optional[float] = None, tag: str = "") -> str:
+        """`side` is the EXIT side (SELL protects a long, BUY protects a short). Returns an id usable with the methods below."""
+        buf = 1.005 if side == "BUY" else 0.995
+        return self.place_order(OrderRequest(symbol, side, qty, "SL", price=round(stop * buf, 2), trigger_price=round(stop, 2), tag=tag))
+
+    def modify_protection(self, pid: str, stop: Optional[float] = None, target: Optional[float] = None, side: str = "SELL") -> str:
+        """Move the stop. Returns the id to use from now on (it changes if an adapter has to cancel and recreate)."""
+        buf = 1.005 if side == "BUY" else 0.995
+        return self.modify_order(pid, price=round(stop * buf, 2) if stop else None, trigger_price=stop)
+
+    def cancel_protection(self, pid: str) -> None:
+        self.cancel_order(pid)
+
+    def get_protection(self, pid: str) -> BrokerOrder:
+        return self.get_order(pid)

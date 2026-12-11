@@ -5,6 +5,7 @@ Backtest on the 68 large-caps: ~10-14% CAGR, about NIFTY's return with a smaller
 from __future__ import annotations
 
 import json
+from ..state_store import atomic_write_json
 import threading
 from datetime import date
 from pathlib import Path
@@ -91,8 +92,7 @@ def update(prices: pd.DataFrame, nifty: pd.Series, today: Optional[date] = None)
             st = rebalance(st, picks, px, filt["on"], today_s, "initial")
         elif st["last_rebalance"][:7] != today_s[:7]:
             st = rebalance(st, picks, px, filt["on"], today_s, "monthly")
-        STATE.parent.mkdir(exist_ok=True)
-        json.dump(st, open(STATE, "w"), indent=1)
+        atomic_write_json(STATE, st)
     eq = _equity(st, px)
     held = [{"symbol": s, "qty": round(h["qty"], 3), "entry": round(h["entry"], 2), "price": round(float(px[s]), 2),
              "pnl_pct": round((float(px[s]) / h["entry"] - 1) * 100, 2), "value": round(h["qty"] * float(px[s]), 2)} for s, h in st["holdings"].items()]

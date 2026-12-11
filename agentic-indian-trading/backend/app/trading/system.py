@@ -115,6 +115,11 @@ class TradingSystem:
             return self.live_broker
         return None
 
+    def startup_reconcile(self, broker: Optional[Broker] = None) -> Dict[str, Any]:
+        """Trust the broker over memory: sync in-flight orders and compare positions. Call after a restart or a (re)connect."""
+        from .startup import startup_reconcile
+        return startup_reconcile(self, broker)
+
     def quotes(self, symbols: List[str]) -> Dict[str, Quote]:
         try:
             if self.modes.mode.startswith("LIVE") and self.live_broker is not None:

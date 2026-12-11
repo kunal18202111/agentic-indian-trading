@@ -27,6 +27,8 @@ class PaperBroker(Broker):
         self.max_fill_per_order = max_fill_per_order   # total liquidity available per order (simulates thin books)
         self.max_fill_qty = max_fill_qty            # simulate partial fills per processing step
         self._orders: Dict[str, BrokerOrder] = {}
+        self._oco: Dict[str, Optional[str]] = {}            # protection id (the stop leg's order id) -> target leg order id
+        self._leg_of: Dict[str, str] = {}                   # either leg's order id -> protection id
         self._pos: Dict[str, BrokerPosition] = {}
         self._trades: List[Dict[str, Any]] = []
         self._ids = itertools.count(1)
@@ -42,9 +44,7 @@ class PaperBroker(Broker):
             self.cash = cash
             for p in positions:
                 self._pos[p.symbol] = BrokerPosition(p.symbol, -p.qty if p.short else p.qty, p.entry, p.last_price or p.entry)
-                req = OrderRequest(p.symbol, "BUY" if p.short else "SELL", p.qty, "SL",
-                                   price=round(p.stop * (1.005 if p.short else 0.995), 2), trigger_price=round(p.stop, 2))
-                ids[p.symbol] = self.place_order(req)
+                ids[p.symbol] = self.place_protection(p.symbol, "BUY" if p.short else "SELL", p.qty, p.stop, p.target)
         return ids
 
     # --- account ---
@@ -55,7 +55,7 @@ class PaperBroker(Broker):
     def trades(self): return list(self._trades)
 
     # --- orders ---
-    def place_order(self, req: OrderRequest) -> str:
+    def place_order(self, req: OrderRequest, _leg: bool = False) -> str:
         with self._lock:
             if req.tag:
                 for o in self._orders.values():
@@ -75,7 +75,7 @@ class PaperBroker(Broker):
                 o.status, o.message = "REJECTED", "insufficient funds (no leverage)"
             elif opening_short and req.qty * (req.price or self._ltp(req.symbol) or 0) > self.cash + 1e-6:
                 o.status, o.message = "REJECTED", "insufficient margin for the short (no leverage)"
-            elif req.side == "SELL" and not opening_short and not self._can_sell(req):
+            elif req.side == "SELL" and not opening_short and not _leg and not self._can_sell(req):
                 o.status, o.message = "REJECTED", "no long position to sell (shorting needs an explicit short entry)"
             elif req.order_type in ("SL", "SL-M"):
                 o.status = "TRIGGER PENDING"
@@ -83,6 +83,45 @@ class PaperBroker(Broker):
             if o.status == "OPEN":
                 self._try_fill(o)
             return oid
+
+    # --- protection: stop leg + target leg, one-cancels-other (mirrors Groww OCO) ---
+    def place_protection(self, symbol, side, qty, stop, target=None, tag=""):
+        with self._lock:
+            buf = 1.005 if side == "BUY" else 0.995
+            sl = self.place_order(OrderRequest(symbol, side, qty, "SL", price=round(stop * buf, 2), trigger_price=round(stop, 2),
+                                               tag=f"{tag}S" if tag else ""), _leg=True)
+            tg = None
+            if target:
+                tg = self.place_order(OrderRequest(symbol, side, qty, "LIMIT", price=round(target, 2), tag=f"{tag}T" if tag else ""), _leg=True)
+            self._oco[sl] = tg
+            self._leg_of[sl] = sl
+            if tg:
+                self._leg_of[tg] = sl
+            return sl
+
+    def get_protection(self, pid):
+        with self._lock:
+            sl, tg = self._orders[pid], self._orders.get(self._oco.get(pid) or "")
+            for leg in (sl, tg):
+                if leg is not None and leg.status == "COMPLETE":
+                    return leg
+            return sl
+
+    def modify_protection(self, pid, stop=None, target=None, side="SELL"):
+        with self._lock:
+            if stop is not None:
+                buf = 1.005 if side == "BUY" else 0.995
+                self.modify_order(pid, price=round(stop * buf, 2), trigger_price=stop)
+            tg = self._oco.get(pid)
+            if target is not None and tg:
+                self.modify_order(tg, price=round(target, 2))
+            return pid
+
+    def cancel_protection(self, pid):
+        with self._lock:
+            for oid in (pid, self._oco.get(pid)):
+                if oid and oid in self._orders:
+                    self.cancel_order(oid)
 
     def _can_sell(self, req: OrderRequest) -> bool:
         held = self._pos.get(req.symbol)
@@ -171,6 +210,11 @@ class PaperBroker(Broker):
                              "price": round(px, 2), "charges": round(fee, 4),
                              "ts": datetime.now(timezone.utc).isoformat()})
         o.status = "COMPLETE" if o.filled_qty >= o.qty else "OPEN"
+        pid = self._leg_of.get(o.order_id)
+        if pid and o.status == "COMPLETE":                   # one leg executed: cancel the other
+            for oid in (pid, self._oco.get(pid)):
+                if oid and oid != o.order_id and oid in self._orders and not self._orders[oid].terminal:
+                    self._orders[oid].status = "CANCELLED"
 
     def modify_order(self, order_id, price=None, trigger_price=None, qty=None):
         with self._lock:

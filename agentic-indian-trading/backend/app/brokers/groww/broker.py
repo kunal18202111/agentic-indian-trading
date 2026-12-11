@@ -254,3 +254,99 @@ class GrowwBroker(Broker):
     def holdings(self) -> List[Dict[str, Any]]:
         r = self.c.read("get_holdings_for_user")
         return _first(r, "holdings", default=[]) or []
+
+    # ---- protection via Groww OCO smart orders (intraday MIS): one stop-loss leg + one target leg, one cancels the other ----
+    # Built from the installed SDK signature (growwapi create_smart_order / modify_smart_order / cancel_smart_order / get_smart_order).
+    # The SDK documents the REQUEST shape but not the RESPONSE fields, so those are read defensively and are UNVERIFIED until one real
+    # 1-share OCO has been observed (scripts/groww_check.py). When an OCO fires, the fill price/qty are taken from the order book.
+    OCO_PREFIX = "oco_"
+
+    def _oco_legs(self, side: str, stop: float, target: Optional[float]) -> Dict[str, Any]:
+        g = self.g
+        buf = 1.005 if side == "BUY" else 0.995
+        legs: Dict[str, Any] = {"stop_loss": {"trigger_price": f"{stop:.2f}", "order_type": g.ORDER_TYPE_STOP_LOSS,
+                                              "price": f"{stop * buf:.2f}"}}
+        if target:
+            legs["target"] = {"trigger_price": f"{target:.2f}", "order_type": g.ORDER_TYPE_LIMIT, "price": f"{target:.2f}"}
+        return legs
+
+    def place_protection(self, symbol: str, side: str, qty: int, stop: float, target: Optional[float] = None, tag: str = "") -> str:
+        g = self.g
+        if target is None:                                        # an OCO needs both legs; a lone stop is a plain SL order
+            return super().place_protection(symbol, side, qty, stop, None, tag)
+        signed = -qty if side == "BUY" else qty                   # net position: a long is +qty, a short is -qty
+        r = self.c.write("create_smart_order", smart_order_type=g.SMART_ORDER_TYPE_OCO, segment=g.SEGMENT_CASH, trading_symbol=symbol,
+                         quantity=qty, product_type=g.PRODUCT_MIS, exchange=g.EXCHANGE_NSE, duration=g.VALIDITY_DAY,
+                         reference_id=clean_tag(tag) if tag else None, net_position_quantity=signed,
+                         transaction_type=g.TRANSACTION_TYPE_BUY if side == "BUY" else g.TRANSACTION_TYPE_SELL,
+                         **self._oco_legs(side, stop, target))
+        sid = _first(r, "smart_order_id", "id")
+        if not sid:
+            raise UncertainOrder(f"create_smart_order returned no smart_order_id: {r}")
+        sid = str(sid)
+        return sid if sid.startswith(self.OCO_PREFIX) else self.OCO_PREFIX + sid
+
+    def _raw_id(self, pid: str) -> str:
+        return pid[len(self.OCO_PREFIX):] if pid.startswith(self.OCO_PREFIX) and not pid.startswith(self.OCO_PREFIX + self.OCO_PREFIX) else pid
+
+    def modify_protection(self, pid: str, stop: Optional[float] = None, target: Optional[float] = None, side: str = "SELL") -> str:
+        """Trail the stop in place with modify_smart_order (protection is never off the book). If that fails, cancel and recreate."""
+        if not pid.startswith(self.OCO_PREFIX):
+            return super().modify_protection(pid, stop, target, side)
+        g = self.g
+        cur = self.c.read("get_smart_order", segment=g.SEGMENT_CASH, smart_order_type=g.SMART_ORDER_TYPE_OCO, smart_order_id=self._raw_id(pid))
+        try:
+            kw: Dict[str, Any] = {}
+            if stop is not None:
+                buf = 1.005 if side == "BUY" else 0.995
+                kw["stop_loss"] = {"trigger_price": f"{stop:.2f}", "order_type": g.ORDER_TYPE_STOP_LOSS, "price": f"{stop * buf:.2f}"}
+            if target is not None:
+                kw["target"] = {"trigger_price": f"{target:.2f}", "order_type": g.ORDER_TYPE_LIMIT, "price": f"{target:.2f}"}
+            self.c.write("modify_smart_order", smart_order_id=self._raw_id(pid), smart_order_type=g.SMART_ORDER_TYPE_OCO,
+                         segment=g.SEGMENT_CASH, **kw)
+            return pid
+        except (OrderRejected, UncertainOrder, BrokerError):
+            if self._oco_state(cur) != "ACTIVE":                  # already triggered/finished: do not recreate
+                raise
+            qty = int(_first(cur, "quantity", default=0) or 0)
+            symbol = str(_first(cur, "trading_symbol", default=""))
+            tgt = target if target is not None else float(_first(cur.get("target", {}) or {}, "trigger_price", default=0) or 0) or None
+            self.cancel_protection(pid)
+            return self.place_protection(symbol, side, qty, stop if stop is not None else 0.0, tgt, tag="")
+
+    def cancel_protection(self, pid: str) -> None:
+        if not pid.startswith(self.OCO_PREFIX):
+            return super().cancel_protection(pid)
+        g = self.g
+        self.c.write("cancel_smart_order", segment=g.SEGMENT_CASH, smart_order_type=g.SMART_ORDER_TYPE_OCO, smart_order_id=self._raw_id(pid))
+
+    @staticmethod
+    def _oco_state(r: Dict[str, Any]) -> str:
+        return str(_first(r, "status", "smart_order_status", default="ACTIVE")).upper()
+
+    def get_protection(self, pid: str) -> BrokerOrder:
+        if not pid.startswith(self.OCO_PREFIX):
+            return super().get_protection(pid)
+        g = self.g
+        r = self.c.read("get_smart_order", segment=g.SEGMENT_CASH, smart_order_type=g.SMART_ORDER_TYPE_OCO, smart_order_id=self._raw_id(pid))
+        st = self._oco_state(r)
+        symbol = str(_first(r, "trading_symbol", default=""))
+        side = str(_first(r, "transaction_type", default="")).upper()
+        qty = int(_first(r, "quantity", default=0) or 0)
+        if st in ("COMPLETED", "TRIGGERED"):
+            fq, px = self.resolve_exit_fill(symbol, side, since=_ts(_first(r, "created_at", "create_time")), qty=qty)
+            status = "COMPLETE" if (st == "COMPLETED" and fq >= qty > 0) else "OPEN"      # TRIGGERED = leg sent, not yet filled
+            return BrokerOrder(pid, symbol, side, qty, status, filled_qty=fq, avg_price=px)
+        status = {"ACTIVE": "TRIGGER PENDING", "CANCELLED": "CANCELLED", "EXPIRED": "CANCELLED", "FAILED": "REJECTED"}.get(st, "TRIGGER PENDING")
+        return BrokerOrder(pid, symbol, side, qty, status)
+
+    def resolve_exit_fill(self, symbol: str, side: str, since: Optional[datetime], qty: int) -> tuple:
+        """The OCO response does not pin down the fill fields, so read what actually executed from the order book."""
+        fq, notional = 0, 0.0
+        for o in self.orders():
+            if o.symbol == symbol and o.side == side and o.filled_qty and (since is None or o.ts is None or o.ts >= since):
+                take = min(o.filled_qty, qty - fq)
+                if take <= 0:
+                    break
+                fq += take; notional += take * o.avg_price
+        return fq, (notional / fq if fq else 0.0)

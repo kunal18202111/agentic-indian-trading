@@ -161,17 +161,43 @@ class ExecutionService:
         self.order_times.append(datetime.now(timezone.utc))
         return self._send_and_confirm(req, key, "ENTRY")
 
-    def place_stop(self, pos: Position, qty: int) -> ExecResult:
+    def place_stop(self, pos: Position, qty: int, stamp: str = "") -> ExecResult:
+        """Arm broker-side protection for an open position: a stop leg and a target leg (one-cancels-other where the broker has it)."""
         why = self._orders_allowed()
         if why:
             return ExecResult("BLOCKED", message=why)
-        side = "BUY" if pos.short else "SELL"           # a short's protective stop buys it back
-        key = idem_key(pos.symbol, pos.strategy, pos.entry_ts.isoformat(), side, "STOP")
+        side = "BUY" if pos.short else "SELL"           # a short's protection buys it back
+        key = idem_key(pos.symbol, pos.strategy, pos.entry_ts.isoformat() + f"|{qty}|{round(pos.stop, 2)}" + (f"|{stamp}" if stamp else ""), side, "STOP")
         if self._seen(key):
             return ExecResult("DUPLICATE")
-        trig = round(pos.stop, 2)
-        req = OrderRequest(pos.symbol, side, qty, "SL", price=round(trig * (1.005 if pos.short else 0.995), 2), trigger_price=trig)
-        return self._send_and_confirm(req, key, "STOP", wait=False)
+        broker, mode = self.get_broker(), self.get_mode()
+        req = OrderRequest(pos.symbol, side, qty, "SL", price=round(pos.stop, 2), trigger_price=round(pos.stop, 2), tag=key)
+        try:
+            pid = broker.place_protection(pos.symbol, side, qty, round(pos.stop, 2), round(pos.target, 2), tag=key)
+        except OrderRejected as e:
+            self._save(key, req, "REJECTED", broker, mode, "STOP", msg=str(e))
+            return ExecResult("REJECTED", message=str(e))
+        except (UncertainOrder, SessionExpired, BrokerError) as e:
+            self.uncertain.append(key)
+            self._save(key, req, "UNCERTAIN", broker, mode, "STOP", msg=str(e))
+            self.audit.record("order_uncertain", {"key": key, "symbol": pos.symbol, "err": str(e), "purpose": "STOP"})
+            return ExecResult("UNCERTAIN", message=str(e))
+        self._save(key, req, "SENT", broker, mode, "STOP", oid=pid)
+        self.audit.record("order_sent", {"key": key, "id": pid, "symbol": pos.symbol, "side": side, "qty": qty, "type": "PROTECTION",
+                                         "stop": pos.stop, "target": pos.target})
+        return ExecResult("PENDING", order_id=pid)
+
+    def move_stop(self, pos: Position) -> Optional[str]:
+        """Trail the broker-side stop to pos.stop. Returns the protection id to keep (it changes if the adapter had to recreate it)."""
+        if not pos.stop_order_id or self._orders_allowed():
+            return pos.stop_order_id
+        try:
+            return self.get_broker().modify_protection(pos.stop_order_id, stop=round(pos.stop, 2), target=round(pos.target, 2),
+                                                       side="BUY" if pos.short else "SELL")
+        except Exception as e:
+            log.warning("could not move the stop for %s: %s", pos.symbol, e)
+            self.audit.record("stop_modify_failed", {"symbol": pos.symbol, "err": str(e)[:120]})
+            return pos.stop_order_id
 
     def exit(self, pos: Position, reason: str, qty: Optional[int] = None, stamp: str = "") -> ExecResult:
         """Exits are allowed even when the kill switch is engaged (flattening is risk-reducing)."""
@@ -181,9 +207,10 @@ class ExecutionService:
         broker = self.get_broker()
         if pos.stop_order_id:
             try:
-                broker.cancel_order(pos.stop_order_id)
+                broker.cancel_protection(pos.stop_order_id)
             except Exception as e:
                 log.warning("could not cancel stop %s: %s", pos.stop_order_id, e)
+            pos.stop_order_id = None                      # the caller re-arms protection if this exit does not complete
         q = qty or pos.qty
         side = "BUY" if pos.short else "SELL"
         key = idem_key(pos.symbol, pos.strategy, pos.entry_ts.isoformat() + stamp, side, "EXIT")

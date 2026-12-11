@@ -10,6 +10,7 @@ It never places an order. It produces a written plan and a yes/no gate (`allows`
 from __future__ import annotations
 
 import json
+from ..state_store import atomic_write_json
 import threading
 from datetime import date, datetime, time
 from pathlib import Path
@@ -231,8 +232,7 @@ class Desk:
         with _lock:
             self.plan = plan
             try:
-                STATE.parent.mkdir(exist_ok=True)
-                json.dump(plan, open(STATE, "w"), indent=1, default=str)
+                atomic_write_json(STATE, plan)
             except Exception:
                 pass
         return plan

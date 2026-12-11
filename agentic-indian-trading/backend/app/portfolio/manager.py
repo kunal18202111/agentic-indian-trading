@@ -134,13 +134,26 @@ class PortfolioManager:
             self.positions.pop(pos.symbol, None)
         self._save()
 
+    def _rearm(self, pos: Position) -> None:
+        """Put broker-side protection back on whatever quantity is still open. exit() cancels it first, so an exit that does not
+        fully fill (unfilled, partial, timeout) would otherwise leave the remainder with no stop at all."""
+        res = self.exec.place_stop(pos, pos.qty, stamp="r" + datetime.now(timezone.utc).strftime("%H%M%S%f"))   # a fresh key: the original STOP key already exists
+        if res.order_id:
+            pos.stop_order_id = res.order_id
+            self.audit.record("protection_rearmed", {"symbol": pos.symbol, "qty": pos.qty, "id": res.order_id})
+        else:
+            self.audit.record("protection_rearm_failed", {"symbol": pos.symbol, "status": res.status, "msg": res.message})
+        self._save()
+
     def _do_exit(self, pos: Position, reason: str, now: datetime) -> bool:
         res = self.exec.exit(pos, reason, stamp=now.strftime("%H%M%S"))
         if res.filled_qty > 0:
             self._close(pos, res.avg_price, res.filled_qty, reason, now)
-            return True
-        self.audit.record("exit_not_filled", {"symbol": pos.symbol, "reason": reason, "status": res.status, "msg": res.message})
-        return False
+        else:
+            self.audit.record("exit_not_filled", {"symbol": pos.symbol, "reason": reason, "status": res.status, "msg": res.message})
+        if pos.symbol in self.positions and res.status != "BLOCKED":       # still (partly) open: it must not be left unprotected
+            self._rearm(pos)
+        return res.filled_qty > 0
 
     def monitor(self, quotes: Dict[str, Quote], now: datetime, bars: Optional[Dict[str, pd.Series]] = None) -> List[str]:
         """Called about every minute with fresh quotes; `bars` carries the just-completed 5m bar per symbol."""
@@ -150,17 +163,21 @@ class PortfolioManager:
             # 0) did the broker-side protective stop already execute? Book it; never send a second sell.
             if pos.stop_order_id and broker is not None:
                 try:
-                    so = broker.get_order(pos.stop_order_id)
+                    so = broker.get_protection(pos.stop_order_id)
                 except Exception:
                     so = None
                 if so is not None and so.status == "COMPLETE" and so.filled_qty > 0:
-                    self._close(pos, so.avg_price, so.filled_qty, "stop-loss (broker order)", now)
-                    events.append(f"{sym}: stop-loss order executed at {so.avg_price:.2f}")
+                    hit_target = (so.avg_price <= pos.target) if pos.short else (so.avg_price >= pos.target)
+                    why = "target (broker order)" if hit_target else "stop-loss (broker order)"
+                    self._close(pos, so.avg_price, so.filled_qty, why, now)
+                    events.append(f"{sym}: {why} executed at {so.avg_price:.2f}")
                     continue
                 if so is not None and so.status in ("CANCELLED", "REJECTED"):
                     pos.stop_order_id = None
                     self.audit.record("stop_order_lost", {"symbol": sym, "status": so.status})
-                    events.append(f"{sym}: protective stop order is {so.status}; software stop only")
+                    self._rearm(pos)
+                    events.append(f"{sym}: protective order was {so.status}; re-armed" if pos.stop_order_id else
+                                  f"{sym}: protective order is {so.status} and could not be re-armed; software stop only")
             q = quotes.get(sym)
             if q is None or (now - q.ts.astimezone(IST)).total_seconds() > cfg.quote_stale_secs * 3:
                 events.append(f"{sym}: no fresh price, holding stop order only")
@@ -173,10 +190,7 @@ class PortfolioManager:
             elif d.new_stop and ((d.new_stop < pos.stop) if pos.short else (d.new_stop > pos.stop)):
                 pos.stop = round(d.new_stop, 2)
                 if pos.stop_order_id and self.get_broker() is not None:
-                    try:
-                        self.get_broker().modify_order(pos.stop_order_id, price=round(pos.stop * (1.005 if pos.short else 0.995), 2), trigger_price=pos.stop)
-                    except Exception as e:
-                        log.warning("stop modify failed: %s", e)
+                    pos.stop_order_id = self.exec.move_stop(pos)
                 events.append(f"{sym}: stop {'lowered' if pos.short else 'raised'} to {pos.stop}")
                 self._save()
         return events

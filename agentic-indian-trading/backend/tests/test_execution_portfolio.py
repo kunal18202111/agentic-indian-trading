@@ -231,7 +231,7 @@ def test_broker_side_stop_fill_is_booked_once_not_double_sold(tmp_path):
     w.broker.process()                                    # the broker's own SL order triggers and fills
     assert w.broker.get_order(pos.stop_order_id).status == "COMPLETE"
     ev = w.pm.monitor({"TCS": Quote("TCS", 494.0, NOW, source="test")}, NOW)
-    assert any("stop-loss order executed" in e for e in ev) and not w.pm.positions
+    assert any("stop-loss (broker order) executed" in e for e in ev) and not w.pm.positions
     assert [t.exit_reason for t in w.pm.journal("PAPER")] == ["stop-loss (broker order)"]
-    sells = [o for o in w.broker.orders() if o.side == "SELL"]
-    assert len(sells) == 1 and w.broker.positions() == []
+    sells = [o for o in w.broker.orders() if o.side == "SELL" and o.status == "COMPLETE"]
+    assert len(sells) == 1 and w.broker.positions() == []        # the OCO target leg was cancelled, not also sold

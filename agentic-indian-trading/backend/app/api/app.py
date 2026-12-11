@@ -162,6 +162,8 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
 
     # ---- PAPER-ONLY index options (model-priced; never places a real order)
     from ..options.paper import OptionsPaper, SPECS as OPT_SPECS
+    from ..state_store import DbJsonStore
+    from ..config import ROOT as _ROOT
     _ocache: Dict[str, tuple] = {}
 
     def _y(key: str, ttl: float, fn):
@@ -725,6 +727,7 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
         except Exception as e:
             log.warning("websocket not started: %s", e)
         system.live_broker = ZerodhaBroker(client, inst, ticker)
+        system.audit.record("broker_connected", {"broker": "zerodha", "startup_reconcile": system.startup_reconcile(system.live_broker).get("issues")})
         prof = system.live_broker.profile()
         system.audit.record("zerodha_connected", {"user_id": prof.get("user_id"), "instruments": n})
         return {"user_id": prof.get("user_id"), "instruments": n, "websocket": bool(ticker)}
@@ -752,7 +755,9 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
             raise HTTPException(409, {"connected": False, "reasons": why, "funds": funds})
         system.live_broker = b
         system.audit.record("groww_connected", {"user_id": prof.get("user_id"), "funds": funds})
-        return {"connected": True, "user_id": prof.get("user_id"), "funds": funds}
+        rec = system.startup_reconcile(b)                       # trust the broker over memory before anything can trade
+        return {"connected": True, "user_id": prof.get("user_id"), "funds": funds, "reconcile_issues": rec.get("issues", []),
+                "halted": system.pm.day_halted}
 
     @app.get("/api/broker/zerodha/login-url")
     def zerodha_login_url():
