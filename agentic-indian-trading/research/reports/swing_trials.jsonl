@@ -1,0 +1,8 @@
+{"n": 1, "name": "breakout|n20|atr2.0|reg1", "params": {"kind": "breakout", "n": 20, "atr": 2.0, "regime": true}, "metrics": {}, "note": "", "prev": "0000000000000000", "hash": "d3de052a3865f79d"}
+{"n": 2, "name": "breakout|n20|atr2.0|reg0", "params": {"kind": "breakout", "n": 20, "atr": 2.0, "regime": false}, "metrics": {}, "note": "", "prev": "d3de052a3865f79d", "hash": "cf64224d1b216b4b"}
+{"n": 3, "name": "breakout|n55|atr2.0|reg1", "params": {"kind": "breakout", "n": 55, "atr": 2.0, "regime": true}, "metrics": {}, "note": "", "prev": "cf64224d1b216b4b", "hash": "f401b341da6f7c45"}
+{"n": 4, "name": "breakout|n55|atr2.0|reg0", "params": {"kind": "breakout", "n": 55, "atr": 2.0, "regime": false}, "metrics": {}, "note": "", "prev": "f401b341da6f7c45", "hash": "527e90fe101cc133"}
+{"n": 5, "name": "pullback|n5|atr2.0|reg1", "params": {"kind": "pullback", "n": 5, "atr": 2.0, "regime": true}, "metrics": {}, "note": "", "prev": "527e90fe101cc133", "hash": "79db6db1e631972f"}
+{"n": 6, "name": "pullback|n5|atr2.0|reg0", "params": {"kind": "pullback", "n": 5, "atr": 2.0, "regime": false}, "metrics": {}, "note": "", "prev": "79db6db1e631972f", "hash": "a86cf2dd056ccd70"}
+{"n": 7, "name": "pullback|n5|atr3.0|reg1", "params": {"kind": "pullback", "n": 5, "atr": 3.0, "regime": true}, "metrics": {}, "note": "", "prev": "a86cf2dd056ccd70", "hash": "175b13c09858e4bf"}
+{"n": 8, "name": "pullback|n5|atr3.0|reg0", "params": {"kind": "pullback", "n": 5, "atr": 3.0, "regime": false}, "metrics": {}, "note": "", "prev": "175b13c09858e4bf", "hash": "66088e4a59d2f86d"}
