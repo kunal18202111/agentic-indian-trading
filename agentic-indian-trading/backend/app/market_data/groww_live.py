@@ -123,6 +123,7 @@ class GrowwLive:
         self._factory, self._retry, self._clock = api_factory, retry_secs, clock
         self._g: Any = None
         self._next_try = 0.0
+        self._fails = 0
         self._lock = threading.RLock()
         self._calls: Deque[float] = deque()
         self._resolved: Dict[str, Tuple[str, str]] = {}
@@ -141,10 +142,14 @@ class GrowwLive:
                 return None
             try:
                 self._g = self._factory()
-                self.last_error = None
-            except Exception as e:                    # no creds, plan missing, approval pending, network
+                self.last_error, self._fails = None, 0
+            except Exception as e:                    # no creds, plan missing, approval pending, network, rate limit
                 self.last_error = f"connect failed: {str(e)[:120]}"
-                self._next_try = self._clock() + self._retry
+                self._fails += 1
+                limited = "rate limit" in str(e).lower()
+                # exponential backoff (a login that is itself rate limited must NOT be retried every minute): 1,2,4,8,15 min; 5 min floor when limited
+                delay = min(900.0, self._retry * (2 ** (self._fails - 1)))
+                self._next_try = self._clock() + (max(delay, 300.0) if limited else delay)
                 log.warning("groww live data unavailable: %s", e)
             return self._g
 
@@ -165,10 +170,15 @@ class GrowwLive:
         try:
             r = getattr(g, method)(**kw)
             self.last_ok = self._clock()
+            self._fails = 0
             return r
         except Exception as e:
             name = type(e).__name__
             self.last_error = f"{method}: {name}: {str(e)[:100]}"
+            if "rate limit" in str(e).lower() or "RateLimit" in name:
+                with self._lock:                      # back off hard: more calls only extend the ban window
+                    self._next_try = max(self._next_try, self._clock() + 120.0)
+                    self._calls.extend([self._clock()] * 40)
             if "Authentication" in name or "Authorisation" in name or "Authorization" in name:
                 with self._lock:                      # token expired or plan lacks live data: reconnect later
                     self._g, self._next_try = None, self._clock() + self._retry

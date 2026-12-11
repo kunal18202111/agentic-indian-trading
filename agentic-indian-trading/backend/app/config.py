@@ -50,6 +50,12 @@ class Settings(BaseSettings):
     owner_pin: Optional[str] = None            # required for mode changes / config edits / attestations
     anthropic_api_key: Optional[str] = None    # optional; LLM only writes explanations, never decides
     llm_model: str = "claude-haiku-5-5"
+    # LLM backend: "anthropic" (needs ANTHROPIC_API_KEY), "openai_compat" (Ollama / vLLM / any OpenAI-style server; default model gpt-oss), or "none".
+    llm_provider: str = "none"
+    llm_base_url: str = "http://127.0.0.1:11434/v1"       # Ollama's OpenAI-compatible endpoint
+    llm_oss_model: str = "gpt-oss:20b"
+    llm_reasoning_effort: str = "low"                      # low = fast; gpt-oss thinks before answering and "low" cuts latency a lot
+    llm_timeout_s: float = 25.0
     telegram_bot_token: Optional[str] = None
     telegram_chat_id: Optional[str] = None
     log_level: str = "INFO"

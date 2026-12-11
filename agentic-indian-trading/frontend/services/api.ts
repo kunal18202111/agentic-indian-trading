@@ -6,8 +6,8 @@ export function pin(): string {
 }
 export function setPin(v: string) { sessionStorage.setItem("owner_pin", v); }
 
-export async function get<T = any>(path: string): Promise<T> {
-  const r = await fetch(API + path, { cache: "no-store" });
+export async function get<T = any>(path: string, signal?: AbortSignal): Promise<T> {
+  const r = await fetch(API + path, { cache: "no-store", signal });
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail ?? r.statusText);
   return r.json();
 }

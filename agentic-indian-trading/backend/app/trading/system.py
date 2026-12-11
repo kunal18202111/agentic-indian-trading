@@ -84,7 +84,8 @@ class TradingSystem:
                                      lambda: self.modes.mode)
         self.pm = PortfolioManager(self.db, self.audit, self.exec, lambda: self.cfg.config, lambda: self.modes.mode, self.get_broker)
         self.pm.golive = self.golive
-        llm = make_llm(settings.anthropic_api_key, settings.llm_model)
+        llm = make_llm(settings.anthropic_api_key, settings.llm_model, settings.llm_provider, settings.llm_base_url,
+                       settings.llm_oss_model, settings.llm_reasoning_effort, settings.llm_timeout_s)
         self.market_agent = MarketIntelligenceAgent(self.db, self.md)
         self.scanner = ScannerAgent(self.db, self.md)
         self.tech_agent = TechnicalAgent(self.db)

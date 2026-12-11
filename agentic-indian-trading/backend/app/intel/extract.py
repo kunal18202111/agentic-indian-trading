@@ -203,3 +203,13 @@ def make_complete(api_key: Optional[str], model: str) -> Optional[Callable[[str]
         r = client.messages.create(model=model, max_tokens=600, temperature=0, messages=[{"role": "user", "content": prompt}])
         return r.content[0].text
     return complete
+
+
+def make_complete_oss(llm) -> Optional[Callable[[str], str]]:
+    """Adapter so the announcement extractor can use an OpenAICompatLLM (gpt-oss). Returns None when the server is down -> rules only."""
+    def complete(prompt: str) -> str:
+        out = llm.complete(prompt, system="You are a precise information-extraction engine. Output JSON only.", max_tokens=800)
+        if out is None:
+            raise RuntimeError(f"llm unavailable: {llm.last_error}")
+        return out
+    return complete

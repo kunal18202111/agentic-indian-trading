@@ -57,3 +57,25 @@ def test_guard_only_raises_risk_and_expires():
     assert g.overlay(news, date(2026, 12, 20))["ABC"]["risk"] == "NONE"
     g2 = EventGuard(); g2.add(AnnouncementExtractor().extract("XYZ", "dividend", tier=1), date(2026, 12, 11))
     assert g2.overlay({"XYZ": {"risk": "HIGH"}}, date(2026, 12, 11))["XYZ"]["risk"] == "HIGH"       # a flag never lowers a HIGH
+
+def test_gpt_oss_provider_never_raises_and_cools_down():
+    from app.agents.llm import OpenAICompatLLM, make_llm, NullLLM
+    from app.intel.extract import make_complete_oss
+    calls = []
+    def ok(url, payload, timeout):
+        calls.append(payload); return {"choices": [{"message": {"content": " hi "}}]}
+    l = OpenAICompatLLM("http://x/v1", "gpt-oss:20b", post=ok)
+    assert l.complete("p") == "hi" and calls[0]["model"] == "gpt-oss:20b" and calls[0]["reasoning_effort"] == "low" and calls[0]["temperature"] == 0
+    t = {"n": 0.0}
+    def bad(url, payload, timeout): raise TimeoutError("loading")
+    b = OpenAICompatLLM("http://x/v1", "m", post=bad, clock=lambda: t["n"], cooldown_s=60)
+    assert b.complete("p") is None and b.last_error
+    b._post = ok; assert b.complete("p") is None                   # quiet during cool-down
+    t["n"] = 61; assert b.complete("p") == "hi"
+    assert isinstance(make_llm(None, "m"), NullLLM) and isinstance(make_llm(None, "m", "openai_compat"), OpenAICompatLLM)
+    try:
+        make_complete_oss(OpenAICompatLLM("http://x/v1", "m", post=bad))("p"); assert False
+    except RuntimeError:
+        pass
+    it = AnnouncementExtractor(make_complete_oss(OpenAICompatLLM("http://x/v1", "m", post=bad))).extract("ABC", T1, tier=1)
+    assert any(i.event_type.value == "RESULTS" for i in it)         # server down -> rules only

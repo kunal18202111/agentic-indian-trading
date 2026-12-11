@@ -24,20 +24,22 @@ def universe() -> List[str]:
     return [l.strip() for l in open(UNIVERSE) if l.strip() and not l.startswith("#")]
 
 
-def fetch_prices(symbols: List[str], md) -> tuple[pd.DataFrame, pd.Series]:
-    """Daily closes (about 2 years) from the configured live feed. Symbols the feed cannot supply are dropped."""
+def fetch_prices(symbols: List[str], md, cache=None) -> tuple[pd.DataFrame, pd.Series, Dict[str, str]]:
+    """Daily closes (about 2 years). Uses the on-disk daily cache: only the missing tail is fetched, and if the feed is down (e.g. rate limit)
+    the stored bars are used and reported in the third return value (name -> reason) so the page can show 'stale' instead of going blank."""
+    from ..market_data.daily_cache import DailyBarCache
+    cache = cache or DailyBarCache(ROOT / "data" / "daily")
     cols: Dict[str, pd.Series] = {}
     for sym in symbols:
-        try:
-            cols[sym] = md.candles(sym, "1d", 730)["close"]
-        except Exception:
-            continue
-    nifty = md.index_candles("NIFTY 50", "1d", 730)["close"]
-    for c in cols.values():
-        c.index = pd.to_datetime(c.index).tz_localize(None).normalize()
-    nifty.index = pd.to_datetime(nifty.index).tz_localize(None).normalize()
+        df, _ = cache.get(sym, lambda d, s=sym: md.candles(s, "1d", d))
+        if df is not None:
+            cols[sym] = df["close"]
+    nf, _ = cache.get("NIFTY 50", lambda d: md.index_candles("NIFTY 50", "1d", d))
+    if nf is None:
+        raise RuntimeError("no NIFTY 50 daily bars: not cached and the feed is unavailable")
+    nifty = nf["close"]
     df = pd.DataFrame(cols)
-    return df.sort_index().ffill().dropna(how="all"), nifty.dropna()
+    return df.sort_index().ffill().dropna(how="all"), nifty.dropna(), dict(cache.stale)
 
 
 def rank(prices: pd.DataFrame, top_n: int = TOP_N) -> List[Dict[str, Any]]:

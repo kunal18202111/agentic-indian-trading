@@ -19,15 +19,28 @@ export function Badge({ children, color = "slate" }: { children: React.ReactNode
     amber: "bg-amber-900/60 text-amber-300", blue: "bg-blue-900/60 text-blue-300" }[color];
   return <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${c}`}>{children}</span>;
 }
-export function Table({ cols, rows, empty = "Nothing to show" }: { cols: string[]; rows: React.ReactNode[][]; empty?: string }) {
+export function Table({ cols, rows, empty = "Nothing to show" }: { cols: string[]; rows: React.ReactNode[][]; empty?: React.ReactNode }) {
   if (!rows.length) return <div className="py-6 text-center text-sm text-slate-500">{empty}</div>;
   return (<div className="overflow-x-auto"><table className="w-full"><thead><tr className="border-b border-line">
     {cols.map((c) => <th key={c} className="th">{c}</th>)}</tr></thead><tbody>
     {rows.map((r, i) => <tr key={i} className="border-b border-line/50 hover:bg-slate-800/40">{r.map((c, j) => <td key={j} className="td">{c}</td>)}</tr>)}
   </tbody></table></div>);
 }
-export function Err({ error }: { error: string | null }) {
-  return error ? <div className="mb-3 rounded-md border border-red-900 bg-red-950/50 p-2 text-sm text-red-300">API error: {error}</div> : null;
+/** Red when there is nothing to show; amber when older data is still on screen (`stale`), with how old it is. */
+export function Err({ error, stale, updatedAt }: { error: string | null; stale?: boolean; updatedAt?: number | null }) {
+  if (!error) return null;
+  if (stale) {
+    const mins = updatedAt ? Math.max(0, Math.round((Date.now() - updatedAt) / 60000)) : null;
+    return <div className="mb-3 rounded-md border border-amber-800 bg-amber-950/40 p-2 text-sm text-amber-200">Showing last saved data{mins !== null ? ` (${mins} min old)` : ""}. Live refresh failed: {error}. Retrying automatically.</div>;
+  }
+  return <div className="mb-3 rounded-md border border-red-900 bg-red-950/50 p-2 text-sm text-red-300">API error: {error}</div>;
+}
+/** Server-side staleness (the backend answered, but from cached bars because the market-data feed was down). */
+export function StaleNote({ stale, reason }: { stale?: boolean; reason?: string }) {
+  return stale ? <div className="mb-3 rounded-md border border-amber-800 bg-amber-950/40 p-2 text-sm text-amber-200">Live market-data feed unavailable{reason ? ` (${reason})` : ""} - showing the last saved prices. This page refreshes itself when the feed recovers.</div> : null;
+}
+export function Skeleton({ rows = 3 }: { rows?: number }) {
+  return <div className="space-y-2 animate-pulse">{Array.from({ length: rows }).map((_, i) => <div key={i} className="h-5 rounded bg-slate-800/70" />)}</div>;
 }
 export function Page({ title, children, sub }: { title: string; children: React.ReactNode; sub?: string }) {
   return (<div><h1 className="text-xl font-semibold">{title}</h1>{sub && <p className="mb-4 text-sm text-slate-500">{sub}</p>}

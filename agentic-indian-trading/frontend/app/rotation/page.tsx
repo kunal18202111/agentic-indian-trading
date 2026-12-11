@@ -1,6 +1,6 @@
 "use client";
 import { useApi } from "@/hooks/useApi";
-import { Badge, Card, Err, Page, Stat, Table, inr, pct, tone } from "@/components/ui";
+import { Badge, Card, Err, Page, Skeleton, Stat, StaleNote, Table, inr, pct, tone } from "@/components/ui";
 
 export default function Rotation() {
   const r = useApi<any>("/api/rotation", 60000);
@@ -8,7 +8,8 @@ export default function Rotation() {
   const held = new Set((p?.holdings ?? []).map((h: any) => h.symbol));
   return (
     <Page title="Monthly Momentum Rotation" sub="Research shortlist and a VIRTUAL paper portfolio. No orders are placed. Not advice; the backtested edge over NIFTY is small (mainly a smaller drawdown).">
-      <Err error={r.error} />
+      <Err error={r.error} stale={r.stale} updatedAt={r.updatedAt} />
+      <StaleNote stale={d?.stale} reason={d?.stale_reason ?? (d?.stale_symbols ? `${Object.keys(d.stale_symbols).length} symbols from cache` : undefined)} />
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Market filter" value={f ? (f.on ? "ON (invest)" : "OFF (cash)") : "-"} cls={f?.on ? "text-up" : "text-down"} sub={f ? `NIFTY ${f.nifty.toLocaleString("en-IN")} vs 200d EMA ${f.ema200.toLocaleString("en-IN")}` : ""} />
         <Stat label="Paper portfolio" value={inr(p?.equity, 0)} sub={`started ${p?.start ?? "-"} with ${inr(p?.start_equity, 0)}`} />
@@ -17,8 +18,8 @@ export default function Rotation() {
       </div>
       <Card title={`Top 10 by 12-1 month momentum (as of ${d?.as_of ?? "-"} close)`}>
         <Table cols={["#", "Symbol", "12-1m", "6-1m", "Last", "In paper portfolio"]}
-          rows={(d?.picks ?? []).map((x: any, i: number) => [i + 1, x.symbol, <span key="a" className={tone(x.mom_12_1)}>{pct(x.mom_12_1)}</span>,
-            <span key="b" className={tone(x.mom_6_1)}>{pct(x.mom_6_1)}</span>, x.price.toLocaleString("en-IN"), held.has(x.symbol) ? <Badge key="h" color="green">held</Badge> : "-"])} empty="Loading..." />
+          rows={(r.loading && !d ? [] : d?.picks ?? []).map((x: any, i: number) => [i + 1, x.symbol, <span key="a" className={tone(x.mom_12_1)}>{pct(x.mom_12_1)}</span>,
+            <span key="b" className={tone(x.mom_6_1)}>{pct(x.mom_6_1)}</span>, x.price.toLocaleString("en-IN"), held.has(x.symbol) ? <Badge key="h" color="green">held</Badge> : "-"])} empty={r.loading ? <Skeleton rows={4} /> : "No ranked picks yet"} />
       </Card>
       <Card title="Paper holdings (equal weight, rebalanced on the first refresh of each month)">
         <Table cols={["Symbol", "Qty", "Entry", "Price", "P&L", "Value"]}

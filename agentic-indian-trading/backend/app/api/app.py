@@ -574,12 +574,24 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
     def rotation():
         """Monthly momentum shortlist + a VIRTUAL paper portfolio. Research only: places no orders, independent of the trading engine."""
         from ..research import rotation as rot
+        from ..config import ROOT as _RT
+        from ..state_store import atomic_write_json
+        last_good = _RT / "data" / "rotation_last_good.json"
         def build():
-            px, nifty = rot.fetch_prices(rot.universe(), system.md)
-            return rot.update(px, nifty)
+            px, nifty, stale = rot.fetch_prices(rot.universe(), system.md)
+            out = rot.update(px, nifty)
+            out["stale_symbols"] = stale
+            out["stale"] = bool(stale)
+            atomic_write_json(last_good, out)
+            return out
         try:
             return cached("rotation", 600, build)
-        except Exception as e:
+        except Exception as e:                                  # feed down AND nothing cached: serve the last good payload, clearly marked
+            from ..state_store import read_json
+            prev = read_json(last_good, None)
+            if prev:
+                prev.update(stale=True, stale_reason=f"{type(e).__name__}: {str(e)[:140]}")
+                return prev
             raise HTTPException(502, f"rotation data unavailable: {type(e).__name__}: {str(e)[:120]}")
 
     @app.get("/api/research")
