@@ -1,4 +1,4 @@
 /** @type {import('next').NextConfig} */
-// `standalone` makes `next build` emit a minimal server (only the files it needs) for the Docker image; it does not change `next dev`.
-const nextConfig = { reactStrictMode: true, output: "standalone" };
+// `standalone` (minimal server for the Docker image) is switched on only by the Dockerfile; local `next start` / `next dev` are unaffected.
+const nextConfig = { reactStrictMode: true, ...(process.env.NEXT_STANDALONE === "1" ? { output: "standalone" } : {}) };
 export default nextConfig;
