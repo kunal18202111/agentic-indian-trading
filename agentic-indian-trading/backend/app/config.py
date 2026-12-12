@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Hard ceilings the dashboard cannot exceed (defence against a typo or a compromised UI).
-CAPITAL_CEILING = 100_000.0
+CAPITAL_CEILING = 200_000.0
 MAX_RISK_PER_TRADE_CEILING = 1.0
 MAX_DEPLOYMENT_CEILING = 50.0
 MAX_POSITIONS_CEILING = 5
@@ -40,6 +40,7 @@ class Settings(BaseSettings):
     groww_totp_secret: Optional[str] = None
     upstox_access_token: Optional[str] = None  # Upstox ANALYTICS token (read-only, 1 year) - free market data; cannot place orders
     upstox_base_url: str = "https://api.upstox.com"
+    upstox_stream_enabled: bool = True        # real-time WebSocket ticks (Market Data Feed V3); REST polling stays as the fallback
     live_data_provider: str = "auto"          # auto = Upstox if UPSTOX_ACCESS_TOKEN is set, else Groww (paid data plan), else Angel One; or "upstox" / "groww" / "angel"
     angel_api_key: Optional[str] = None        # free market data: Angel One SmartAPI (orders still go via Groww)
     angel_client_id: Optional[str] = None
@@ -56,8 +57,8 @@ class Settings(BaseSettings):
     llm_provider: str = "none"
     llm_base_url: str = "http://127.0.0.1:11434/v1"       # Ollama's OpenAI-compatible endpoint
     llm_oss_model: str = "gpt-oss:20b"
-    llm_reasoning_effort: str = "low"                      # low = fast; gpt-oss thinks before answering and "low" cuts latency a lot
-    llm_timeout_s: float = 25.0
+    llm_reasoning_effort: str = "medium"                   # gpt-oss: low/medium/high thinking. Qwen3.x: anything but "off" turns thinking on
+    llm_timeout_s: float = 45.0                            # per AI-analyst call; a cycle also has a total budget (TradingConfig.llm_cycle_budget_s)
     telegram_bot_token: Optional[str] = None
     telegram_chat_id: Optional[str] = None
     log_level: str = "INFO"
@@ -90,6 +91,12 @@ class TradingConfig(BaseModel):
     min_stop_pct: float = Field(0.0, ge=0.0, le=1.5)          # widen stops tighter than this % of price (tiny stops lose to costs)
     min_target_rr: float = Field(2.0, ge=1.0, le=5.0)         # minimum target as a multiple of risk
     momentum_reversal_exit: bool = True                       # early exit when price slips under VWAP with EMA9<EMA20
+    # --- AI analyst (local open-source LLM). It can only veto or shrink a rules-generated trade; it never creates or enlarges one ---
+    llm_mode: str = "shadow"                                  # off | shadow (record only, no effect) | gate (REJECT blocks, REDUCE shrinks)
+    llm_min_confidence: float = Field(55.0, ge=0.0, le=100.0) # gate mode: an APPROVE/REDUCE below this confidence is treated as a veto
+    llm_fail_mode: str = "rules"                              # gate mode, model down/slow/garbled: "rules" = trade on rules alone, "block" = no trade
+    llm_max_reviews: int = Field(2, ge=0, le=5)               # reviews per 5-minute cycle (top-ranked proposals first)
+    llm_cycle_budget_s: float = Field(75.0, ge=5.0, le=110.0) # total AI time per cycle, so a slow model never delays stop monitoring for long
     leverage_enabled: bool = False          # must stay False; validator enforces
     overnight_enabled: bool = False         # must stay False; validator enforces
 
@@ -142,7 +149,7 @@ class TradingConfig(BaseModel):
         return {k[4:]: v for k, v in self.model_dump().items() if k.startswith("opt_")}
 
     # --- live-trading gate: paper validation requirements ---
-    paper_min_days: int = 40
+    paper_min_days: int = 25                 # trading days of paper evidence before LIVE_1SHARE (your 20-30 day trial); trade count + edge CI still apply
     paper_min_trades: int = 50
     golive_small_qty_cap: int = 5            # shares per order at stage LIVE_SMALL; raising it is a manual edit, never automatic
     paper_min_profit_factor: float = 1.1
@@ -152,6 +159,22 @@ class TradingConfig(BaseModel):
     def _hhmm(cls, v: str) -> str:
         h, m = v.split(":")
         time(int(h), int(m))
+        return v
+
+    @field_validator("llm_mode")
+    @classmethod
+    def _llm_mode(cls, v: str) -> str:
+        v = (v or "off").strip().lower()
+        if v not in ("off", "shadow", "gate"):
+            raise ValueError("llm_mode must be off, shadow or gate")
+        return v
+
+    @field_validator("llm_fail_mode")
+    @classmethod
+    def _llm_fail(cls, v: str) -> str:
+        v = (v or "rules").strip().lower()
+        if v not in ("rules", "block"):
+            raise ValueError("llm_fail_mode must be rules or block")
         return v
 
     @field_validator("watchlist", "blocked_symbols")
