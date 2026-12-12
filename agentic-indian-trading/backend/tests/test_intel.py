@@ -79,3 +79,12 @@ def test_gpt_oss_provider_never_raises_and_cools_down():
         pass
     it = AnnouncementExtractor(make_complete_oss(OpenAICompatLLM("http://x/v1", "m", post=bad))).extract("ABC", T1, tier=1)
     assert any(i.event_type.value == "RESULTS" for i in it)         # server down -> rules only
+
+
+def test_reasoning_effort_only_sent_to_gpt_oss():
+    from app.agents.llm import OpenAICompatLLM
+    seen = []
+    def post(url, payload, timeout): seen.append(payload); return {"choices": [{"message": {"content": "x"}}]}
+    OpenAICompatLLM("http://x/v1", "mistral:7b-instruct-q4_0", post=post).complete("p")
+    OpenAICompatLLM("http://x/v1", "gpt-oss:20b", post=post).complete("p")
+    assert "reasoning_effort" not in seen[0] and seen[1]["reasoning_effort"] == "low"

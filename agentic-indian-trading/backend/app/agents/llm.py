@@ -57,8 +57,10 @@ class OpenAICompatLLM(LLM):
             return None
         msgs = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
         try:
-            d = self._post(self.url, {"model": self.model, "messages": msgs, "temperature": 0, "max_tokens": max_tokens,
-                                      "reasoning_effort": self.effort, "stream": False}, self.timeout)
+            body = {"model": self.model, "messages": msgs, "temperature": 0, "max_tokens": max_tokens, "stream": False}
+            if "gpt-oss" in self.model.lower():            # only reasoning models accept this; Ollama returns an error for others (e.g. mistral)
+                body["reasoning_effort"] = self.effort
+            d = self._post(self.url, body, self.timeout)
             self.last_error = None
             txt = (d["choices"][0]["message"].get("content") or "").strip()
             return txt or None

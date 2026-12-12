@@ -132,6 +132,7 @@
   "tests/test_intel.py::test_llm_cannot_lower_or_remove_rule_findings",
   "tests/test_intel.py::test_llm_event_needs_verbatim_evidence",
   "tests/test_intel.py::test_log_is_hash_chained_and_tamper_evident",
+  "tests/test_intel.py::test_reasoning_effort_only_sent_to_gpt_oss",
   "tests/test_intel.py::test_rules_only_when_no_llm",
   "tests/test_intel.py::test_tier3_llm_only_cannot_veto",
   "tests/test_market_data.py::test_completed_bar_is_kept",
