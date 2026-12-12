@@ -1,6 +1,6 @@
 "use client";
 import { useApi } from "@/hooks/useApi";
-import { Badge, Card, Err, Page, Skeleton, Stat, StaleNote, Table, inr, pct, tone } from "@/components/ui";
+import { Badge, Card, Err, Page, Skeleton, SourceNote, Stat, StaleNote, Table, inr, pct, tone } from "@/components/ui";
 
 export default function Rotation() {
   const r = useApi<any>("/api/rotation", 60000);
@@ -9,6 +9,7 @@ export default function Rotation() {
   return (
     <Page title="Monthly Momentum Rotation" sub="Research shortlist and a VIRTUAL paper portfolio. No orders are placed. Not advice; the backtested edge over NIFTY is small (mainly a smaller drawdown).">
       <Err error={r.error} stale={r.stale} updatedAt={r.updatedAt} />
+      <SourceNote text={d?.data_source_note} />
       <StaleNote stale={d?.stale} reason={d?.stale_reason ?? (d?.stale_symbols ? `${Object.keys(d.stale_symbols).length} symbols from cache` : undefined)} />
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Market filter" value={f ? (f.on ? "ON (invest)" : "OFF (cash)") : "-"} cls={f?.on ? "text-up" : "text-down"} sub={f ? `NIFTY ${f.nifty.toLocaleString("en-IN")} vs 200d EMA ${f.ema200.toLocaleString("en-IN")}` : ""} />

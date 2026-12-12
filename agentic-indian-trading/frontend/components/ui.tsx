@@ -39,6 +39,10 @@ export function Err({ error, stale, updatedAt }: { error: string | null; stale?:
 export function StaleNote({ stale, reason }: { stale?: boolean; reason?: string }) {
   return stale ? <div className="mb-3 rounded-md border border-amber-800 bg-amber-950/40 p-2 text-sm text-amber-200">Live market-data feed unavailable{reason ? ` (${reason})` : ""} - showing the last saved prices. This page refreshes itself when the feed recovers.</div> : null;
 }
+/** Where the numbers came from, when it is not the broker feed. */
+export function SourceNote({ text }: { text?: string | null }) {
+  return text ? <div className="mb-3 rounded-md border border-sky-900 bg-sky-950/40 p-2 text-sm text-sky-200">Data source: {text}</div> : null;
+}
 export function Skeleton({ rows = 3 }: { rows?: number }) {
   return <div className="space-y-2 animate-pulse">{Array.from({ length: rows }).map((_, i) => <div key={i} className="h-5 rounded bg-slate-800/70" />)}</div>;
 }

@@ -580,8 +580,10 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
         def build():
             px, nifty, stale = rot.fetch_prices(rot.universe(), system.md)
             out = rot.update(px, nifty)
+            note = stale.pop("_source", None)
             out["stale_symbols"] = stale
             out["stale"] = bool(stale)
+            out["data_source_note"] = note
             atomic_write_json(last_good, out)
             return out
         try:

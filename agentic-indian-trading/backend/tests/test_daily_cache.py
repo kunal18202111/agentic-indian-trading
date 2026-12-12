@@ -42,3 +42,37 @@ def test_connect_backoff_grows_and_rate_limit_floors_at_five_minutes():
     g2 = GrowwLive(lambda: (_ for _ in ()).throw(RuntimeError("network")), retry_secs=60.0, clock=lambda: t["now"])
     g2._api(); d1 = g2._next_try - t["now"]; t["now"] = g2._next_try + 1; g2._api(); d2 = g2._next_try - t["now"]
     assert d2 == 2 * d1
+
+def test_rotation_falls_back_to_display_source_and_stops_asking_a_refusing_feed(tmp_path):
+    from app.research.rotation import fetch_prices
+    now = datetime(2026, 12, 11, 16, 0, tzinfo=IST)
+    class Md:
+        calls = 0
+        def candles(self, s, i, d): Md.calls += 1; raise RuntimeError("Access forbidden for this request.")
+        def index_candles(self, n, i, d): Md.calls += 1; raise RuntimeError("Access forbidden for this request.")
+    fb_calls = []
+    def fb(name, days): fb_calls.append(name); return bars("2026-11-02", 30)
+    px, nifty, stale = fetch_prices(["AAA", "BBB"], Md(), DailyBarCache(tmp_path, clock=lambda: now), fallback=fb)
+    assert Md.calls == 1 and fb_calls == ["AAA", "BBB", "NIFTY 50"]                  # live feed asked once, then skipped
+    assert list(px.columns) == ["AAA", "BBB"] and len(nifty) > 0 and "Yahoo" in stale["_source"] and "forbidden" in stale["_source"]
+
+def test_yahoo_fetch_shapes_and_tickers():
+    from app.market_data.yahoo_daily import fetch_daily, ticker_for
+    assert ticker_for("NIFTY 50") == "^NSEI" and ticker_for("tcs") == "TCS.NS"
+    seen = {}
+    def hist(t, **kw):
+        seen.update(t=t, **kw); return pd.DataFrame({"Open": [1.0], "High": [2.0], "Low": [1.0], "Close": [1.5], "Volume": [9], "Dividends": [0]}, index=pd.to_datetime(["2026-12-10"]))
+    d = fetch_daily("INFY", 730, hist)
+    assert list(d.columns) == ["open", "high", "low", "close", "volume"] and seen["t"] == "INFY.NS" and seen["auto_adjust"] is False
+    import pytest
+    with pytest.raises(RuntimeError): fetch_daily("X", 30, lambda t, **kw: pd.DataFrame())
+
+def test_cache_only_appends_and_never_rewrites_history(tmp_path):
+    now = datetime(2026, 12, 11, 16, 0, tzinfo=IST); c = DailyBarCache(tmp_path, clock=lambda: now)
+    old = bars("2026-11-02", 25); c.get("TCS", lambda d: old)                       # ends 2026-12-04
+    def other_basis(d):
+        x = bars("2026-11-02", 30); x["close"] = x["close"] * 1.01; return x         # different price basis over the SAME dates + new dates
+    df, stale = c.get("TCS", other_basis)
+    assert not stale and df.index[-1].date().isoformat() == "2026-12-11"
+    assert list(df["close"].iloc[:25]) == list(range(1, 26))                         # the old rows are untouched
+    assert df["close"].iloc[25] == 26 * 1.01                                          # only newer rows come from the new fetch

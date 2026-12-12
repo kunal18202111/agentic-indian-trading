@@ -24,22 +24,42 @@ def universe() -> List[str]:
     return [l.strip() for l in open(UNIVERSE) if l.strip() and not l.startswith("#")]
 
 
-def fetch_prices(symbols: List[str], md, cache=None) -> tuple[pd.DataFrame, pd.Series, Dict[str, str]]:
-    """Daily closes (about 2 years). Uses the on-disk daily cache: only the missing tail is fetched, and if the feed is down (e.g. rate limit)
-    the stored bars are used and reported in the third return value (name -> reason) so the page can show 'stale' instead of going blank."""
+def fetch_prices(symbols: List[str], md, cache=None, fallback=None) -> tuple[pd.DataFrame, pd.Series, Dict[str, str]]:
+    """Daily closes (about 2 years). Order of preference per symbol: on-disk cache (only the missing tail is fetched) <- the configured live feed
+    <- a DISPLAY-ONLY fallback (Yahoo, unofficial) when the feed refuses. After the feed fails once in a refresh it is not asked again for the rest
+    of that refresh. Names that could only be served from old disk bars are returned in the third value (name -> reason) so the page can say 'stale'."""
     from ..market_data.daily_cache import DailyBarCache
+    from ..market_data.yahoo_daily import fetch_daily
     cache = cache or DailyBarCache(ROOT / "data" / "daily")
+    fallback = fetch_daily if fallback is None else fallback
+    live = {"ok": True, "err": ""}
+    used = {"yahoo": 0}
+
+    def getter(name: str, live_fn):
+        def fetch(days: int):
+            if live["ok"]:
+                try:
+                    return live_fn(days)
+                except Exception as e:                       # feed refused/unavailable: stop asking it for this refresh
+                    live["ok"], live["err"] = False, f"{type(e).__name__}: {str(e)[:100]}"
+            df = fallback(name, days)
+            used["yahoo"] += 1
+            return df
+        return fetch
+
     cols: Dict[str, pd.Series] = {}
     for sym in symbols:
-        df, _ = cache.get(sym, lambda d, s=sym: md.candles(s, "1d", d))
+        df, _ = cache.get(sym, getter(sym, lambda d, s=sym: md.candles(s, "1d", d)))
         if df is not None:
             cols[sym] = df["close"]
-    nf, _ = cache.get("NIFTY 50", lambda d: md.index_candles("NIFTY 50", "1d", d))
+    nf, _ = cache.get("NIFTY 50", getter("NIFTY 50", lambda d: md.index_candles("NIFTY 50", "1d", d)))
     if nf is None:
-        raise RuntimeError("no NIFTY 50 daily bars: not cached and the feed is unavailable")
-    nifty = nf["close"]
+        raise RuntimeError("no NIFTY 50 daily bars: not cached and no source is available")
+    stale = dict(cache.stale)
+    if used["yahoo"]:
+        stale = {**stale, "_source": f"{used['yahoo']} series from Yahoo Finance (unofficial, display only) because the broker feed refused: {live['err']}"}
     df = pd.DataFrame(cols)
-    return df.sort_index().ffill().dropna(how="all"), nifty.dropna(), dict(cache.stale)
+    return df.sort_index().ffill().dropna(how="all"), nf["close"].dropna(), stale
 
 
 def rank(prices: pd.DataFrame, top_n: int = TOP_N) -> List[Dict[str, Any]]:

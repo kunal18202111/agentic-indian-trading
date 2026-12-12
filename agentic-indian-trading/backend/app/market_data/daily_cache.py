@@ -81,8 +81,13 @@ class DailyBarCache:
             new = self._norm(fetch(gap))
             if new.empty:
                 raise RuntimeError("feed returned no bars")
-            df = new if have is None else pd.concat([have, new])
-            df = df[~df.index.duplicated(keep="last")].sort_index()
+            if have is None:
+                df = new
+            else:                                              # APPEND ONLY: never rewrite stored history (a different price basis would create a seam)
+                tail = new[new.index > have.index[-1]]
+                if tail.empty:
+                    raise RuntimeError("feed returned no bars newer than the stored ones")
+                df = pd.concat([have, tail])
             self._write(name, df)
             self.stale.pop(name, None)
             return df, False
