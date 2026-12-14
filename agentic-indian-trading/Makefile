@@ -7,7 +7,7 @@ test:
 	cd backend && ../.venv/bin/python -m pytest -q
 
 backend:
-	cd backend && ../.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000
+	cd backend && ../.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 frontend:
 	cd frontend && npm run dev
@@ -19,7 +19,7 @@ paper:
 	.venv/bin/python scripts/paper_trade.py
 
 migrate:
-	cd backend && ../.venv/bin/alembic upgrade head
+	cd backend && ../.venv/bin/python -m alembic upgrade head
 
 up:
 	docker compose -f infrastructure/docker-compose.yml up -d --build
