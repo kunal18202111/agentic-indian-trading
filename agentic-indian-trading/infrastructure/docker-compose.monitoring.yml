@@ -11,6 +11,7 @@ services:
   grafana:
     image: grafana/grafana
     environment:
+      GF_SECURITY_ADMIN_USER: owner
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
       GF_USERS_ALLOW_SIGN_UP: "false"
     volumes:

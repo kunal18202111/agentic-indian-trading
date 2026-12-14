@@ -266,6 +266,8 @@ class OptionsPaper:
 
     def flatten(self, now: datetime, why: str = "owner close (chat)") -> int:
         """Close every open paper option position (and strategy package) at the current model prices."""
+        if not self.state.get("positions") and not self.state.get("packages"):
+            return 0                                     # nothing open: do not depend on the VIX feed (it may be the thing that is down)
         n, vix = 0, self.vix_fn()
         for k in list(self.state.setdefault("packages", [])):
             self._close_package(k, now, why); n += 1

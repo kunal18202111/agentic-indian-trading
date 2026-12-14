@@ -12,7 +12,7 @@ def _hermetic_env(monkeypatch):
     """Tests must never reach a real LLM server or market-data feed just because the developer's .env enables them."""
     monkeypatch.setenv("LLM_PROVIDER", "none")
     monkeypatch.setenv("LIVE_DATA_PROVIDER", "auto")
-    for k in ("UPSTOX_ACCESS_TOKEN", "GROWW_API_KEY", "ANGEL_API_KEY"):
+    for k in ("UPSTOX_ACCESS_TOKEN", "GROWW_API_KEY", "ANGEL_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"):
         monkeypatch.setenv(k, "")
 
 
