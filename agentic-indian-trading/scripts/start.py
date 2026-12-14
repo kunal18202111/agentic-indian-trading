@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def main():
     procs = [
-        subprocess.Popen([str(ROOT / ".venv/bin/uvicorn"), "app.main:app", "--host", "127.0.0.1", "--port", "8000"], cwd=ROOT / "backend"),
+        subprocess.Popen([str(ROOT / ".venv/bin/python"), "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000"], cwd=ROOT / "backend"),
         subprocess.Popen(["npm", "run", "start" if (ROOT / "frontend/.next").exists() else "dev"], cwd=ROOT / "frontend"),
     ]
     print("backend http://127.0.0.1:8000/docs   dashboard http://127.0.0.1:3000")
