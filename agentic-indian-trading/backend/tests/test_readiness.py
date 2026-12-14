@@ -121,6 +121,6 @@ def test_room_to_run_wording():
     r = run(deep=d)
     c = next(c for c in r["checks"] if c["check"] == "Room to run")
     assert c["status"] == "WARN" and "right at the next support" in c["why"] and "only 0 points" not in c["why"]
-    d["price"] = 25720.0
+    d["price"] = 25710.0
     c = next(c for c in run(deep=d)["checks"] if c["check"] == "Room to run")
-    assert "only 20 points to the next support" in c["why"]
+    assert "only 10 points to the next support" in c["why"]
