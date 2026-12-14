@@ -123,6 +123,10 @@ export default function FnO() {
             <Stat label="Margin needed (est.)" value={inr(a.margin, 0)} />
             <Stat label="Break-even(s)" value={a.breakevens.map((b: number) => fmt(b, 0)).join(" / ") || "-"} />
           </div>
+          <div className={`rounded-md border p-2 text-sm ${a.entry_cost > 0.15 * Math.abs(an.stop_pnl) ? "border-amber-600 text-amber-300" : "border-line text-slate-300"}`}>
+            <b>Cost to enter (spread + charges, both ways):</b> {inr(-a.entry_cost, 0)}{a.cost_points ? ` ≈ ${a.cost_points} index points` : ""} · the trade starts here.
+            <b className="ml-2">Real stop room:</b> {inr(-a.stop_room, 0)}{a.stop_room_points ? ` ≈ ${a.stop_room_points} index points` : ""} before the {inr(an.stop_pnl, 0)} stop.
+          </div>
           <div className="grid grid-cols-2 gap-2 text-xs text-slate-300 md:grid-cols-4">
             <div>Delta <b>{fmt(a.greeks.delta, 1)}</b></div><div>Gamma <b>{fmt(a.greeks.gamma, 3)}</b></div>
             <div>Theta/day <b className={tone(a.greeks.theta_day)}>{inr(a.greeks.theta_day, 0)}</b></div><div>Vega/IV pt <b>{inr(a.greeks.vega_per_iv_pt, 0)}</b></div>

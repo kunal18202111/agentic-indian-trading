@@ -554,6 +554,21 @@ class OptionsPaper:
         a = strat.analyze(ls, spot=c["spot"], lot=c["spec"]["lot"], t=c["t"], iv=c["iv"], fut_t=c["fut_t"], margin_pct=self.cfg["margin_pct"])
         stop = min(a["max_loss"], self.cfg["max_loss_rs"]) if a["max_loss"] else self.cfg["max_loss_rs"]
         target = round(0.6 * a["max_profit"], 0) if a["max_profit"] else round(stop * 1.5, 0)
+        # What the trade costs the instant it is opened: entry at the ask/bid, immediate exit at the opposite side, plus charges both ways.
+        lot = c["spec"]["lot"]; cost = 0.0
+        for lg in ls:
+            px = self._leg_fill(lg, c, now, closing=True); qty = lg["lots"] * lot
+            cost += -((px - lg["entry"]) * qty * (1 if lg["side"] == "BUY" else -1))
+            cost += self._pkg_charges(lg, lg["entry"], lot, lg["side"]) + self._pkg_charges(lg, px, lot, "SELL" if lg["side"] == "BUY" else "BUY")
+        a["entry_cost"] = round(cost, 0)
+        a["stop_room"] = round(stop - cost, 0)
+        d = abs(a["greeks"]["delta"])
+        a["stop_room_points"] = round(a["stop_room"] / d, 1) if d > 1 else None
+        a["cost_points"] = round(cost / d, 1) if d > 1 else None
+        if cost > 0.15 * stop:
+            a["notes"].append(f"COST WARNING: the trade starts about Rs {cost:,.0f} down (spread + charges both ways)" +
+                              (f", equal to {a['cost_points']} index points" if a["cost_points"] else "") + f". The Rs {stop:,.0f} stop leaves only Rs {a['stop_room']:,.0f}"
+                              + (f" (about {a['stop_room_points']} index points)" if a["stop_room_points"] else "") + " of real room before it triggers.")
         return {"ok": True, "legs": ls, "analysis": a, "stop_pnl": -round(stop, 0), "target_pnl": target, "lot": c["spec"]["lot"],
                 "expiry": c["expiry"].isoformat(), "fut_expiry": c["fut_expiry"].isoformat()}
 
