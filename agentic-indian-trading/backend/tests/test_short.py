@@ -100,8 +100,9 @@ def test_paper_allows_older_quotes_but_live_does_not():
     cfg = TradingConfig(min_avg_turnover_cr=0)
     prop = TradeProposal(sig, quote=q, avg_turnover_cr=100)
     assert RiskEngine().decide(prop, PortfolioState(cash=50_000), cfg, NOW).approved is False
-    q2 = Quote("X", 100.0, datetime(2026, 12, 10, 10, 59, 0, tzinfo=IST))           # 60s old
-    ok = RiskEngine().decide(TradeProposal(sig, quote=q2, avg_turnover_cr=100), PortfolioState(cash=50_000), cfg, NOW)
-    assert ok.approved
-    live = RiskEngine().decide(TradeProposal(sig, quote=q2, avg_turnover_cr=100), PortfolioState(cash=50_000), cfg, NOW, live=True)
-    assert not live.approved and any("stale" in r for r in live.reasons)
+    q2 = Quote("X", 100.0, datetime(2026, 12, 10, 10, 59, 0, tzinfo=IST))           # 60s old: stale for paper AND live now
+    for live in (False, True):
+        d = RiskEngine().decide(TradeProposal(sig, quote=q2, avg_turnover_cr=100), PortfolioState(cash=50_000), cfg, NOW, live=live)
+        assert not d.approved and any("stale" in r for r in d.reasons)
+    q3 = Quote("X", 100.0, datetime(2026, 12, 10, 10, 59, 45, tzinfo=IST))          # 15s old: fine
+    assert RiskEngine().decide(TradeProposal(sig, quote=q3, avg_turnover_cr=100), PortfolioState(cash=50_000), cfg, NOW).approved

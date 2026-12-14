@@ -15,6 +15,7 @@ log = logging.getLogger("runner")
 IST = ZoneInfo("Asia/Kolkata")
 OPEN, CLOSE = time(9, 15), time(15, 30)
 MONITOR_SECS = 30
+FAST_MONITOR_SECS = 2
 RECONCILE_SECS = 120
 TICK_TIMEOUT = 150
 
@@ -28,6 +29,7 @@ class Runner:
     def __init__(self, system: TradingSystem, notifier: Notifier):
         self.sys, self.notify = system, notifier
         self.task: Optional[asyncio.Task] = None
+        self.fast_task: Optional[asyncio.Task] = None
         self.last_boundary: Optional[datetime] = None
         self.last_reconcile = datetime.min.replace(tzinfo=IST)
         self.last_halt_alert = False
@@ -37,15 +39,17 @@ class Runner:
     def start(self) -> None:
         self.running = True
         self.task = asyncio.create_task(self._loop())
+        self.fast_task = asyncio.create_task(self._fast_monitor())
 
     async def stop(self) -> None:
         self.running = False
-        if self.task:
-            self.task.cancel()
-            try:
-                await self.task
-            except (asyncio.CancelledError, Exception):
-                pass
+        for t in (self.task, self.fast_task):
+            if t:
+                t.cancel()
+                try:
+                    await t
+                except (asyncio.CancelledError, Exception):
+                    pass
 
     async def _loop(self) -> None:
         log.info("runner started")
@@ -63,6 +67,21 @@ class Runner:
                 if self.errors == 3:
                     self.notify.send("Trading runner failing", "3 consecutive errors; check logs. New entries remain risk-gated.", "error")
             await asyncio.sleep(MONITOR_SECS)
+
+    async def _fast_monitor(self) -> None:
+        """Stops/targets/trailing checked every ~2 s (10 s if the feed is not streaming), independent of the 30 s
+        housekeeping tick. Waits for the decision-cycle lock if one is running (never overlaps it)."""
+        while self.running:
+            try:
+                if self.sys.pm.positions and market_open(datetime.now(IST), self.sys.cfg.config.holidays):
+                    now = datetime.now(IST)
+                    for ev in await asyncio.wait_for(asyncio.to_thread(self.sys.monitor, now), timeout=TICK_TIMEOUT):
+                        self.notify.send("Position update", ev)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("fast monitor failed")
+            await asyncio.sleep(FAST_MONITOR_SECS)
 
     def tick(self, now: datetime) -> None:
         s, cfg = self.sys, self.sys.cfg.config

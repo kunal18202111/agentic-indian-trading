@@ -119,7 +119,7 @@ class TradingConfig(BaseModel):
 
     # --- execution safety ---
     max_orders_per_min: int = Field(6, ge=1)
-    paper_quote_stale_secs: float = 90.0                      # looser freshness limit for PAPER only (feed lags 30-90s); live keeps quote_stale_secs
+    paper_quote_stale_secs: float = 20.0                      # looser freshness limit for PAPER only (feed lags 30-90s); live keeps quote_stale_secs
     quote_stale_secs: float = Field(20.0, gt=0)
     order_timeout_secs: float = Field(25.0, gt=0)
     entry_limit_buffer_pct: float = Field(0.10, ge=0)
