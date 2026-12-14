@@ -2,7 +2,7 @@
  "title": "Agentic Trading",
  "uid": "agentic-trading",
  "schemaVersion": 39,
- "version": 1,
+ "version": 2,
  "refresh": "5s",
  "time": {
   "from": "now-6h",
@@ -11,7 +11,7 @@
  "panels": [
   {
    "id": 1,
-   "title": "Equity (\u20b9)",
+   "title": "Equity vs capital (₹)",
    "type": "timeseries",
    "gridPos": {
     "x": 0,
@@ -37,14 +37,15 @@
    ],
    "fieldConfig": {
     "defaults": {
-     "unit": "currencyINR"
+     "unit": "prefix:₹",
+     "decimals": 0
     },
     "overrides": []
    }
   },
   {
    "id": 2,
-   "title": "P&L today / week (\u20b9)",
+   "title": "P&L today / week (₹)",
    "type": "timeseries",
    "gridPos": {
     "x": 8,
@@ -354,7 +355,7 @@
   },
   {
    "id": 12,
-   "title": "Options net P&L (\u20b9, closed)",
+   "title": "Options net P&L (₹, closed)",
    "type": "timeseries",
    "gridPos": {
     "x": 16,
