@@ -153,6 +153,7 @@ class TradingConfig(BaseModel):
     opt_margin_pct: float = Field(9.0, gt=0)              # rough margin on a short index option, % of contract value (real SPAN differs)
     opt_sell_stop_pct: float = Field(30.0, gt=0)           # short: stop when the premium rises this much
     opt_sell_target_pct: float = Field(50.0, gt=0, lt=100) # short: take profit when the premium has fallen this much
+    opt_max_packages: int = Field(2, ge=1)                 # concurrent multi-leg strategies
     opt_sell_vix_min: float = Field(18.0, gt=0)            # auto-entry sells (instead of buys) when India VIX is at least this
 
     def options_view(self) -> Dict[str, Any]:

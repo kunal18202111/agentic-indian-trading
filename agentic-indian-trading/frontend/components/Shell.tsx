@@ -7,7 +7,7 @@ import { registerPinAsker, send, setPin } from "@/services/api";
 import { Badge, modeColor } from "./ui";
 import { ChatDock } from "./ChatDock";
 
-const NAV = [["/", "Overview"], ["/desk", "Trading Desk"], ["/market", "Live Market"], ["/research", "AI Research"], ["/ai", "AI Analyst & Paper Trial"], ["/radar", "Breakout Radar"], ["/rotation", "Rotation (monthly)"], ["/options", "Options (paper)"], ["/signals", "Signals"],
+const NAV = [["/", "Overview"], ["/desk", "Trading Desk"], ["/market", "Live Market"], ["/research", "AI Research"], ["/ai", "AI Analyst & Paper Trial"], ["/radar", "Breakout Radar"], ["/rotation", "Rotation (monthly)"], ["/options", "Options (paper)"], ["/fno", "F&O chain & builder"], ["/signals", "Signals"],
   ["/positions", "Positions"], ["/orders", "Orders"], ["/history", "Trade History"], ["/strategies", "Strategies"],
   ["/agents", "Agents"], ["/risk", "Risk"], ["/broker", "Broker & Live Gate"], ["/settings", "Settings"]];
 

@@ -11,7 +11,7 @@ import uuid
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -55,6 +55,20 @@ class OptReq(BaseModel):
     note: str = ""
     side: str = "BUY"               # BUY (long) or SELL (write the option)
     lots: Optional[int] = None      # default: sized by the per-trade risk limit
+
+
+class LegReq(BaseModel):
+    kind: str                       # CE / PE / FUT
+    side: str                       # BUY / SELL
+    strike: float = 0.0
+    lots: int = 1
+
+
+class StratReq(BaseModel):
+    index: str = "NIFTY"
+    legs: List[LegReq]
+    label: str = "custom"
+    note: str = ""
 
 
 class ChatReq(BaseModel):
@@ -632,6 +646,47 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
     def options_analyze(index: str = "NIFTY", kind: str = "CE", side: str = "BUY", strike: Optional[float] = None, lots: Optional[int] = None):
         """What-if: price, size, greeks, break-even, odds, margin and a P&L scenario grid for a contract. Places nothing."""
         return options.analyze(index.upper(), kind.upper(), strike, side.upper(), lots, datetime.now(IST))
+
+    @app.get("/api/fno/chain")
+    def fno_chain(index: str = "NIFTY", strikes: int = Query(10, ge=3, le=25)):
+        """Model option chain + futures fair value + IV percentile. Read-only. (No OI/PCR/max pain: needs a licensed exchange feed.)"""
+        if index.upper() not in ("NIFTY", "BANKNIFTY"):
+            raise HTTPException(422, "index must be NIFTY or BANKNIFTY")
+        return options.chain(index.upper(), datetime.now(IST), strikes)
+
+    @app.get("/api/fno/presets")
+    def fno_presets(index: str = "NIFTY", lots: int = Query(1, ge=1, le=10)):
+        from ..options import strategies as _st
+        from ..options.paper import SPECS
+        idx = index.upper()
+        if idx not in SPECS:
+            raise HTTPException(422, "index must be NIFTY or BANKNIFTY")
+        c = options.fno_context(idx, datetime.now(IST))
+        atm = round(c["spot"] / c["spec"]["step"]) * c["spec"]["step"]
+        em = c["spot"] * c["iv"] * (max(c["t"], 1e-6) ** 0.5)
+        return {n: _st.preset(n, atm, c["spec"]["step"], lots, em=em) for n in _st.PRESET_NAMES}
+
+    @app.post("/api/fno/strategy/analyze")
+    def fno_analyze(req: StratReq):
+        """Payoff curve, break-evens, odds, greeks, margin for a multi-leg strategy. Places nothing."""
+        return options.strategy_analyze(req.index.upper(), [l.model_dump() for l in req.legs], datetime.now(IST))
+
+    @app.post("/api/fno/strategy/place", dependencies=[Depends(owner)])
+    def fno_place(req: StratReq):
+        if system.modes.mode != "PAPER":
+            raise HTTPException(409, "strategies are PAPER mode only")
+        if system.kill.engaged:
+            raise HTTPException(409, "kill switch engaged")
+        r = options.strategy_place(req.index.upper(), [l.model_dump() for l in req.legs], req.note or "dashboard", datetime.now(IST), req.label)
+        if not r["ok"]:
+            raise HTTPException(409, r["why"])
+        return r
+
+    @app.post("/api/fno/strategy/close/{pid}", dependencies=[Depends(owner)])
+    def fno_close(pid: str):
+        if not options.close_package(pid, datetime.now(IST)):
+            raise HTTPException(404, "no such open strategy")
+        return {"closed": pid}
 
     @app.post("/api/options/close/{index}", dependencies=[Depends(owner)])
     def options_close(index: str):

@@ -132,3 +132,30 @@ def test_second_index_allowed_and_analyze_places_nothing():
     assert o.manual_entry("NIFTY", "CE", None, "t", now)["ok"]
     assert not o.manual_entry("NIFTY", "PE", None, "t", now)["ok"]            # same index twice is refused
     assert o.close_one("NIFTY", now) and not o.state["positions"] and o.state["trades"]
+
+
+def test_strategy_package_lifecycle_and_limits():
+    o = _book()
+    now = datetime(2026, 12, 11, 11, 30, tzinfo=IST)
+    legs = [{"kind": "PE", "side": "SELL", "strike": 25550, "lots": 1}, {"kind": "PE", "side": "BUY", "strike": 25400, "lots": 1},
+            {"kind": "CE", "side": "SELL", "strike": 25850, "lots": 1}, {"kind": "CE", "side": "BUY", "strike": 26000, "lots": 1}]
+    a = o.strategy_analyze("NIFTY", legs, now)
+    assert a["ok"] and a["analysis"]["max_loss"] is not None and a["analysis"]["margin"] == a["analysis"]["max_loss"]
+    r = o.strategy_place("NIFTY", legs, "t", now, "iron_condor")
+    assert r["ok"] and o.state["packages"] and o.open_margin() == r["package"]["margin"]
+    o.spot_fn = lambda n: 24900.0                                            # big drop: condor loses -> stop
+    o._manage(now)
+    assert not o.state["packages"] and o.state["trades"][-1]["side"] == "STRAT" and o.state["trades"][-1]["net_pnl"] < 0
+    assert "stop" in o.state["trades"][-1]["exit_reason"]
+
+
+def test_strategy_rejections_and_future_margin():
+    o = _book()
+    now = datetime(2026, 12, 11, 11, 30, tzinfo=IST)
+    bad = o.strategy_analyze("NIFTY", [{"kind": "CE", "side": "BUY", "strike": 25713, "lots": 1}], now)
+    assert not bad["ok"] and "multiple" in bad["why"]
+    fut = o.strategy_place("NIFTY", [{"kind": "FUT", "side": "BUY", "strike": 0, "lots": 1}], "t", now, "long_future")
+    assert not fut["ok"] and "margin" in fut["why"]                         # one NIFTY future needs more than the 80% budget of Rs 2L
+    ch = o.chain("NIFTY", now)
+    assert len(ch["rows"]) == 21 and ch["future"]["margin_est"] > 150000 and "open interest" in ch["unavailable"]
+    assert o.flatten(now) == 0
