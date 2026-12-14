@@ -46,3 +46,32 @@ export function ResearchPanel({ index }: { index: string }) {
     </Card>
   );
 }
+
+const acol = (a: string) => (a === "BUY" ? "green" : a === "SELL" ? "red" : a === "AVOID" ? "red" : a === "WATCH" ? "amber" : "slate");
+
+/** The system's BUY / SELL / WAIT calls: index options and radar stocks, each with entry, invalidation, targets and reasons. */
+export function Recommendations() {
+  const r = useApi<any>("/api/recommendations", 30000);
+  const d = r.data;
+  return (
+    <Card title="Recommendations: what the system would do now">
+      {!d && <div className="text-xs text-slate-400">{r.error ?? "Working out the calls (first load can take ~10 s)..."}</div>}
+      {d && <>
+        <div className="grid gap-2 md:grid-cols-2">{d.index_calls.map((c: any) => (
+          <div key={c.instrument} className="rounded-md border border-line p-2">
+            <div className="mb-1 flex items-center gap-2 text-sm"><Badge color={acol(c.action) as any}>{c.action}</Badge><b>{c.instrument}</b><span className="text-xs text-slate-400">price {c.price} · confidence {c.confidence}</span></div>
+            <div className="text-sm text-slate-100">{c.headline}</div>
+            {c.action === "WAIT" ? <ul className="mt-1 space-y-0.5 text-xs text-slate-400">{(c.blockers ?? []).map((b: string, i: number) => <li key={i}>✗ {b}</li>)}</ul> : <>
+              <div className="mt-1 text-xs text-slate-300">Entry {c.entry} · {c.invalidation} · targets {(c.targets ?? []).join(", ") || "-"} · {c.premium_stop}</div>
+              {c.alternative && <div className="text-xs text-slate-400">{c.alternative}</div>}
+              <ul className="mt-1 space-y-0.5 text-xs text-slate-400">{c.why.map((w: string, i: number) => <li key={i}>✓ {w}</li>)}{c.cautions.map((w: string, i: number) => <li key={`c${i}`} className="text-amber-300">⚠ {w}</li>)}</ul></>}
+          </div>))}</div>
+        {d.session && <div className="mt-2 text-xs text-amber-300">{d.session}</div>}
+        <div className="mt-2 text-xs text-slate-300"><b>Stocks:</b></div>
+        <div className="overflow-x-auto"><table className="w-full text-xs"><thead><tr className="text-left text-slate-400"><th>Call</th><th>Symbol</th><th>Price</th><th>Entry</th><th>Stop</th><th>Target 1</th><th>Target 2</th><th>Setup</th><th>News</th><th>Why</th></tr></thead>
+          <tbody>{d.stock_calls.length ? d.stock_calls.map((s: any) => (<tr key={s.symbol}><td><Badge color={acol(s.action) as any}>{s.action}</Badge></td><td>{s.symbol}</td><td>{s.price}</td><td>{s.entry}</td><td>{s.stop}</td><td>{s.target_1}</td><td>{s.target_2}</td><td>{s.setup_score}</td><td>{s.news}</td><td className="text-slate-400">{s.reason}</td></tr>)) : <tr><td colSpan={10} className="text-slate-400">No radar candidates yet (the radar scans during market hours).</td></tr>}</tbody></table></div>
+        <div className="mt-2 text-[11px] text-slate-500">{d.global} {d.note}</div>
+      </>}
+    </Card>
+  );
+}

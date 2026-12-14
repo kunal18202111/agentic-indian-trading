@@ -33,3 +33,9 @@ def test_option_sell_analyze_lots_and_close_by_index():
     assert parse("analyze nifty put")["analyze_only"] is True and parse("buy nifty call")["analyze_only"] is False
     assert parse("close nifty options") == {"intent": "flatten_options", "index": "NIFTY"}
     assert parse("sell RELIANCE")["intent"] == "sell"
+
+
+def test_chat_recommendation_intent():
+    from app.chat_intent import parse
+    for t in ("what should I buy today", "give me a recommendation", "any ideas?", "need advice on nifty"):
+        assert parse(t)["intent"] == "recommend", t

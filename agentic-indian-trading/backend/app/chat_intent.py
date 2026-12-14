@@ -26,6 +26,8 @@ def parse(text: str) -> Dict[str, Any]:
         return {"intent": "unknown"}
     if re.search(r"\b(HELP|WHAT CAN YOU DO|COMMANDS)\b", u):
         return {"intent": "help"}
+    if re.search(r"\b(RECOMMEND(ATION)?S?|ADVICE|ADVISE|WHAT SHOULD I (BUY|SELL|TRADE)|WHAT TO (BUY|SELL|TRADE)|ANY IDEAS?|SUGGEST)\b", u):
+        return {"intent": "recommend"}
     if re.search(r"\b(KILL|EMERGENCY STOP)\b", u):
         return {"intent": "unsupported", "why": "use the red Kill button in the header; the assistant does not touch the kill switch"}
     if re.search(r"\b(GO LIVE|LIVE MODE|REAL MONEY)\b", u):
