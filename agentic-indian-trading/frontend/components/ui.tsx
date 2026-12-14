@@ -77,3 +77,15 @@ export function useNow(ms = 1000) {
   React.useEffect(() => { const t = setInterval(() => setN(Date.now()), ms); return () => clearInterval(t); }, [ms]);
   return n;
 }
+
+/** Format a timestamp in IST with the date. `naive` says how to read a string with no timezone: the orders table stores UTC,
+ *  trade/position rows store IST. Never show a raw ISO slice: that mixed UTC and IST on different pages. */
+export function fmtIST(ts?: string | null, naive: "utc" | "ist" = "ist", withDate = true): string {
+  if (!ts) return "-";
+  const has = /(Z|[+-]\d\d:?\d\d)$/.test(ts);
+  const d = new Date(has ? ts : naive === "utc" ? ts + "Z" : ts + "+05:30");
+  if (isNaN(d.getTime())) return ts;
+  const o: Intl.DateTimeFormatOptions = { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false };
+  const time = d.toLocaleTimeString("en-IN", o);
+  return withDate ? `${d.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" })} ${time}` : time;
+}

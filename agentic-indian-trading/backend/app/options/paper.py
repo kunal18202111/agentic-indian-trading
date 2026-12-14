@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import math
 import threading
+import time as time_mod
 from dataclasses import dataclass, field, asdict
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -20,7 +21,7 @@ import pandas as pd
 from ..agents import confirm
 from ..state_store import atomic_write_json, read_json
 from ..strategies import indicators as ind
-from . import analytics
+from . import analytics, chain as chainmod, strategies as strat
 
 IST = ZoneInfo("Asia/Kolkata")
 ROOT = Path(__file__).resolve().parents[3]
@@ -35,7 +36,7 @@ DEFAULTS = {"enabled_indices": ["NIFTY", "BANKNIFTY"], "observe_cycles": 2, "sto
             "max_loss_rs": 3500.0, "max_trades_per_day": 6, "daily_loss_rs": 7000.0,
             "entry_after": "09:45", "entry_before": "14:00", "square_off": "15:10", "half_spread_pct": 0.6, "min_half_spread": 0.30,
             "capital_rs": 200000.0, "max_open": 2, "max_lots": 4, "max_margin_pct": 80.0, "margin_pct": 9.0,
-            "sell_stop_pct": 30.0, "sell_target_pct": 50.0, "sell_vix_min": 18.0}
+            "sell_stop_pct": 30.0, "sell_target_pct": 50.0, "sell_vix_min": 18.0, "max_packages": 2}
 
 
 def _cdf(x: float) -> float:
@@ -99,7 +100,7 @@ def direction(df5: pd.DataFrame) -> Dict[str, Any]:
     lines.append(f"5m: {'breaking down through' if brk else 'NOT breaking'} the prior 30-min low {low:.2f}")
     if not fails and brk:
         return {"dir": "DOWN", "lines": lines}
-    return {"dir": None, "lines": up["lines"][:2] + [f"no consistent direction: bullish fails = {'; '.join(up['fails'])[:140]}"]}
+    return {"dir": None, "lines": up["lines"][:2] + [f"no consistent direction: bullish fails = {'; '.join(up['fails'])}"]}
 
 
 @dataclass
@@ -118,6 +119,7 @@ class OptionsPaper:
         self.store = store                      # a DbJsonStore (SQLite) in the app; None falls back to an atomically written JSON file
         self.vix_fn, self.bars_fn, self.spot_fn = vix_fn, bars_fn, spot_fn
         self._cfg_src = cfg                      # None, a dict of overrides, or a callable returning the live settings (TradingConfig.options_view)
+        self.real_chain: Any = None                 # UpstoxChain (real option data) or None -> model prices
         self.desk_gate: Optional[Callable[[str, str], tuple]] = None      # (index, "UP"/"DOWN") -> (ok, why)
         self.watch: Dict[str, Dict[str, Any]] = {}
         self.last_boundary: Optional[datetime] = None
@@ -130,14 +132,17 @@ class OptionsPaper:
         return {**DEFAULTS, **src}
 
     # ---- persistence
-    EMPTY = {"positions": [], "trades": [], "day": {"date": None, "trades": 0, "pnl": 0.0}}
+    EMPTY = {"positions": [], "packages": [], "trades": [], "day": {"date": None, "trades": 0, "pnl": 0.0}}
 
     def _load(self) -> Dict[str, Any]:
         if self.store is not None:
             v = self.store.load(None)
         else:
             v = read_json(STATE)
-        return v if isinstance(v, dict) and "positions" in v else json.loads(json.dumps(self.EMPTY))
+        if isinstance(v, dict) and "positions" in v:
+            v.setdefault("packages", [])
+            return v
+        return json.loads(json.dumps(self.EMPTY))
 
     def _save(self) -> None:
         if self.store is not None:
@@ -149,9 +154,47 @@ class OptionsPaper:
         self.log = ([f"{datetime.now(IST).strftime('%H:%M:%S')} {msg}"] + self.log)[:40]
 
     # ---- pricing
+    def _real_rows(self, index: str, expiry: date) -> Optional[Dict[str, Any]]:
+        rc = self.real_chain
+        if rc is None or not rc.available:
+            return None
+        try:
+            return rc.get(index, expiry)
+        except Exception:
+            return None
+
+    def _rq(self, index: str, kind: str, strike: float, expiry: date) -> Optional[Dict[str, float]]:
+        """Real quote for one contract from the live chain, or None (then the model prices it)."""
+        n = self._real_rows(index, expiry)
+        if not n:
+            return None
+        for r in n["rows"]:
+            if abs(r["strike"] - strike) < 1e-6:
+                q = r["ce" if kind == "CE" else "pe"]
+                bid, ask, ltp = q.get("bid"), q.get("ask"), q.get("ltp")
+                if bid and ask and 0 < bid <= ask and (ask - bid) <= 0.25 * ask:
+                    return {"bid": bid, "ask": ask, "mid": (bid + ask) / 2, "ltp": ltp or (bid + ask) / 2}
+                if ltp and ltp > 0:
+                    return {"bid": None, "ask": None, "mid": ltp, "ltp": ltp}
+        return None
+
     def premium(self, p_index: str, kind: str, strike: float, expiry: date, spot: float, now: datetime, vix: float) -> float:
+        q = self._rq(p_index, kind, strike, expiry)
+        if q:
+            return q["mid"]
         sp = SPECS[p_index]
         return bs_price(kind, spot, strike, t_years(now, expiry), vix / 100 * sp["iv_mult"])
+
+    def fill_for(self, index: str, kind: str, strike: float, expiry: date, mid: float, side: str) -> float:
+        """Entry/exit price: the REAL ask (buy) / bid (sell) when the live chain has a usable two-sided quote, else mid +/- the modelled spread."""
+        q = self._rq(index, kind, strike, expiry)
+        if q and q["bid"] and q["ask"]:
+            return round(q["ask"] if side == "BUY" else q["bid"], 2)
+        return self._fill(mid, side)
+
+    def price_source(self) -> str:
+        n = self.real_chain is not None and self.real_chain.available and self.real_chain.last_ok and (time_mod.time() - self.real_chain.last_ok) < 30
+        return "REAL quotes (Upstox)" if n else "MODEL PRICED"
 
     def _fill(self, mid: float, side: str) -> float:
         hs = max(self.cfg["min_half_spread"], mid * self.cfg["half_spread_pct"] / 100)
@@ -171,6 +214,7 @@ class OptionsPaper:
             self._save()
 
     def _manage(self, now: datetime) -> None:
+        self._manage_packages(now)
         if not self.state["positions"]:
             return
         vix = self.vix_fn()
@@ -180,7 +224,7 @@ class OptionsPaper:
             spot = self.spot_fn(p.index)
             mid = self.premium(p.index, p.kind, p.strike, date.fromisoformat(p.expiry), spot, now, vix)
             p.last_premium = round(mid, 2)
-            exit_px = self._fill(mid, "SELL" if p.side == "BUY" else "BUY")      # long exits at the bid, short covers at the ask
+            exit_px = self.fill_for(p.index, p.kind, p.strike, date.fromisoformat(p.expiry), mid, "SELL" if p.side == "BUY" else "BUY")      # long exits at the bid, short covers at the ask
             why = None
             if now.time() >= time.fromisoformat(self.cfg["square_off"]): why = "square-off 15:10"
             elif p.side == "BUY" and exit_px <= p.stop: why = f"stop (premium {exit_px} <= {p.stop})"
@@ -193,14 +237,42 @@ class OptionsPaper:
                 keep.append(asdict(p))
         self.state["positions"] = keep
 
+    def monitor(self, now: datetime) -> None:
+        """Fast path (every ~2 s): stop / target / square-off for open positions and strategies. No scanning, no new entries."""
+        if not self.state["positions"] and not self.state.setdefault("packages", []):
+            return
+        with _lock:
+            before = (len(self.state["positions"]), len(self.state["packages"]))
+            self._manage(now)
+            if before != (len(self.state["positions"]), len(self.state["packages"])):
+                self._save()
+
+    def totals(self, now: Optional[datetime] = None, pos: Optional[List[Dict[str, Any]]] = None, pk: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+        """One consistent P&L view of the whole options book (positions + strategies), same definition as the per-position numbers:
+        realised = closed trades net of all charges; unrealised = net if everything were closed right now."""
+        now = now or datetime.now(IST)
+        today = now.date().isoformat()
+        tr = self.state["trades"]
+        real_today = sum(x["net_pnl"] for x in tr if str(x.get("exit_ts", ""))[:10] == today)
+        pos = pos if pos is not None else self._live_positions(now); pk = pk if pk is not None else self._live_packages(now)
+        un_pos = sum(p.get("unrealised", 0.0) for p in pos); un_pk = sum(p.get("unrealised", 0.0) for p in pk)
+        return {"realised_today": round(real_today, 2), "realised_all": round(sum(x["net_pnl"] for x in tr), 2),
+                "unrealised_positions": round(un_pos, 2), "unrealised_strategies": round(un_pk, 2),
+                "unrealised": round(un_pos + un_pk, 2), "today": round(real_today + un_pos + un_pk, 2),
+                "open_positions": len(pos), "open_strategies": len(pk), "margin_used": round(self.open_margin(), 0), "trades_today": self.state["day"]["trades"],
+                "closed_today": sum(1 for x in tr if str(x.get("exit_ts", ""))[:10] == today)}
+
     def flatten(self, now: datetime, why: str = "owner close (chat)") -> int:
-        """Close every open paper option position at the current model bid."""
+        """Close every open paper option position (and strategy package) at the current model prices."""
         n, vix = 0, self.vix_fn()
+        for k in list(self.state.setdefault("packages", [])):
+            self._close_package(k, now, why); n += 1
+        self.state["packages"] = []
         for pd_ in list(self.state["positions"]):
             p = OptPos(**pd_)
             spot = self.spot_fn(p.index)
             mid = self.premium(p.index, p.kind, p.strike, date.fromisoformat(p.expiry), spot, now, vix)
-            self._close(p, self._fill(mid, "SELL" if p.side == "BUY" else "BUY"), spot, now, why)
+            self._close(p, self.fill_for(p.index, p.kind, p.strike, date.fromisoformat(p.expiry), mid, "SELL" if p.side == "BUY" else "BUY"), spot, now, why)
             n += 1
         self.state["positions"] = []
         self._save()
@@ -237,7 +309,7 @@ class OptionsPaper:
 
     # ---- entry building (shared by the auto scan, manual orders and the what-if analysis)
     def open_margin(self) -> float:
-        return sum(p.get("margin", 0.0) for p in self.state["positions"])
+        return sum(p.get("margin", 0.0) for p in self.state["positions"]) + sum(k.get("margin", 0.0) for k in self.state.get("packages", []))
 
     def build(self, name: str, kind: str, strike: Optional[float], side: str, lots: Optional[int], now: datetime, reason: str) -> Dict[str, Any]:
         """Price the contract, size it by risk, check margin, and attach the analysis. Returns {ok, pos|why, analysis}. Does not mutate state."""
@@ -248,7 +320,7 @@ class OptionsPaper:
         k = float(strike) if strike else round(spot / sp["step"]) * sp["step"]
         exp = next_expiry(now.date(), sp["expiry_weekday"], sp["weekly"])
         mid = self.premium(name, kind, k, exp, spot, now, vix)
-        fill = self._fill(mid, side)
+        fill = self.fill_for(name, kind, k, exp, mid, side)
         if fill < 1.0:
             return {"ok": False, "why": f"premium {fill} is too small to trade (far out of the money)"}
         if side == "BUY":
@@ -277,7 +349,7 @@ class OptionsPaper:
             return {"ok": False, "why": f"margin Rs {an['margin']:,.0f} would take total use above {c['max_margin_pct']:.0f}% of the Rs {c['capital_rs']:,.0f} capital",
                     "analysis": an}
         pos = OptPos(name, kind, k, exp.isoformat(), sp["lot"], n, fill, now.isoformat(), round(spot, 2), charges(fill, sp["lot"] * n, side),
-                     stop, target, f"{reason} | VIX {vix:.1f}, model premium {mid:.2f} (MODEL PRICED)", last_premium=round(mid, 2),
+                     stop, target, f"{reason} | VIX {vix:.1f}, premium {mid:.2f} ({self.price_source()})", last_premium=round(mid, 2),
                      side=side, analysis=an, margin=an["margin"])
         return {"ok": True, "pos": pos, "analysis": an}
 
@@ -360,26 +432,244 @@ class OptionsPaper:
                     p = OptPos(**pd_)
                     spot = self.spot_fn(p.index)
                     mid = self.premium(p.index, p.kind, p.strike, date.fromisoformat(p.expiry), spot, now, vix)
-                    self._close(p, self._fill(mid, "SELL" if p.side == "BUY" else "BUY"), spot, now, why)
+                    self._close(p, self.fill_for(p.index, p.kind, p.strike, date.fromisoformat(p.expiry), mid, "SELL" if p.side == "BUY" else "BUY"), spot, now, why)
                     self.state["positions"] = [x for x in self.state["positions"] if x is not pd_]
                     self._save()
                     return True
         return False
 
+    # ---- strategies (multi-leg packages incl. futures)
+    FUT_HALF_SPREAD = 0.0002           # 2 bp each side on the model future
+
+    def fno_context(self, name: str, now: datetime) -> Dict[str, Any]:
+        sp = SPECS[name]; spot = self.spot_fn(name); vix = self.vix_fn()
+        exp = next_expiry(now.date(), sp["expiry_weekday"], sp["weekly"])
+        fexp = next_expiry(now.date(), sp["expiry_weekday"], False)
+        rc = self.real_chain
+        if rc is not None and rc.available:                       # the exchange's own expiry list beats our weekday rule
+            try:
+                ex = [d for d in rc.expiries(name) if d >= now.date()]
+                if ex:
+                    exp = ex[0]
+            except Exception:
+                pass
+        return {"index": name, "spec": sp, "spot": spot, "vix": vix, "iv": vix / 100 * sp["iv_mult"], "expiry": exp, "t": t_years(now, exp),
+                "fut_expiry": fexp, "fut_t": t_years(now, fexp)}
+
+    def chain(self, name: str, now: datetime, each_side: int = 10) -> Dict[str, Any]:
+        c = self.fno_context(name, now)
+        out = chainmod.build_chain(spot=c["spot"], iv=c["iv"], t=c["t"], step=c["spec"]["step"], lot=c["spec"]["lot"], expiry=c["expiry"],
+                                   fill=self._fill, each_side=each_side)
+        self._overlay_real(out, name, c, each_side)
+        fv = chainmod.fut_fair(c["spot"], c["fut_t"])
+        out["future"] = {"expiry": c["fut_expiry"].isoformat(), "fair_value": round(fv, 2), "basis": round(fv - c["spot"], 2),
+                         "basis_pct": round((fv / c["spot"] - 1) * 100, 3), "days": round(c["fut_t"] * 365, 1), "lot": c["spec"]["lot"],
+                         "margin_est": round(c["spot"] * c["spec"]["lot"] * strat.FUT_MARGIN_PCT / 100, 0), "model": True}
+        out["iv_stats"] = chainmod.iv_stats(c["vix"])
+        out["vix"] = round(c["vix"], 2)
+        return out
+
+    def _overlay_real(self, out: Dict[str, Any], name: str, c: Dict[str, Any], each_side: int) -> None:
+        """Replace the model rows with the real Upstox chain (bid/ask/LTP/OI/volume/IV/greeks, PCR, max pain, skew) when it is available."""
+        rc = self.real_chain
+        out["source"] = "model"
+        if rc is None or not rc.available:
+            out["real_error"] = "no UPSTOX_ACCESS_TOKEN: showing the Black-Scholes model chain"
+            return
+        n = rc.get(name, c["expiry"])
+        if not n:
+            out["real_error"] = f"real chain unavailable ({rc.last_error or 'unknown'}): showing the model chain"
+            return
+        rows = n["rows"]
+        spot = n["spot"] or c["spot"]
+        i0 = min(range(len(rows)), key=lambda i: abs(rows[i]["strike"] - spot))
+        sel = rows[max(0, i0 - each_side): i0 + each_side + 1]
+        def side(q: Dict[str, Any], model: Dict[str, Any], itm: bool) -> Dict[str, Any]:
+            ltp, bid, ask = q["ltp"], q["bid"], q["ask"]
+            mid = ((bid + ask) / 2 if bid and ask else ltp) or model["mid"]
+            return {"mid": round(mid, 2), "ltp": ltp, "bid": bid, "ask": ask, "iv_pct": q["iv"], "delta": q["delta"], "gamma": q["gamma"],
+                    "theta_day": q["theta"], "vega": q["vega"], "oi": q["oi"], "oi_change": (q["oi"] or 0) - (q["prev_oi"] or 0) if q["oi"] is not None else None,
+                    "volume": q["volume"], "pop": q["pop"], "itm": itm}
+        new_rows = []
+        for r in sel:
+            k = r["strike"]
+            m = next((x for x in out["rows"] if abs(x["strike"] - k) < 1e-6), None) or {"ce": {"mid": 0}, "pe": {"mid": 0}}
+            new_rows.append({"strike": k, "atm": abs(k - spot) <= c["spec"]["step"] / 2 + 1e-6, "ce": side(r["ce"], m["ce"], spot > k), "pe": side(r["pe"], m["pe"], spot < k)})
+        out["rows"] = new_rows
+        out["spot"] = round(spot, 2)
+        out["source"] = "upstox"
+        s = n["summary"]
+        out["oi_summary"] = s
+        atm = next((r for r in new_rows if r["atm"]), new_rows[len(new_rows) // 2])
+        out["atm"] = atm["strike"]
+        if atm["ce"]["mid"] and atm["pe"]["mid"]:
+            out["atm_straddle"] = round(atm["ce"]["mid"] + atm["pe"]["mid"], 2)
+            out["implied_move_pct"] = round(out["atm_straddle"] / spot * 100, 2)
+        ivs = [(r["strike"], r["pe"]["iv_pct"] if r["strike"] < spot else r["ce"]["iv_pct"]) for r in new_rows]
+        ivs = [(k, v) for k, v in ivs if v]
+        out["skew"] = [{"strike": k, "iv_pct": v} for k, v in ivs]
+        if atm["ce"]["iv_pct"]:
+            out["iv_pct"] = round((atm["ce"]["iv_pct"] + (atm["pe"]["iv_pct"] or atm["ce"]["iv_pct"])) / 2, 2)
+        out["unavailable"] = []
+        out["note"] = "REAL option chain from Upstox (read-only market data). Greeks and IV are the exchange-data vendor's; the strategy analysis still uses its own flat-IV model for payoff curves."
+        out["fetched_ago_s"] = round(time_mod.time() - n["fetched_at"], 1)
+
+    def _leg_fill(self, lg: Dict[str, Any], c: Dict[str, Any], now: datetime, closing: bool = False) -> float:
+        side = lg["side"] if not closing else ("SELL" if lg["side"] == "BUY" else "BUY")
+        if lg["kind"] == "FUT":
+            fv = chainmod.fut_fair(c["spot"], c["fut_t"])
+            return round(fv * (1 + self.FUT_HALF_SPREAD if side == "BUY" else 1 - self.FUT_HALF_SPREAD), 2)
+        mid = analytics.price(lg["kind"], c["spot"], lg["strike"], c["t"], c["iv"])
+        return self.fill_for(c["index"], lg["kind"], lg["strike"], c["expiry"], mid, side)
+
+    def _normalize_legs(self, name: str, legs: List[Dict[str, Any]], c: Dict[str, Any], now: datetime) -> List[Dict[str, Any]]:
+        out = []
+        for lg in legs:
+            kind, side = str(lg.get("kind", "")).upper(), str(lg.get("side", "")).upper()
+            lots = int(lg.get("lots") or 1)
+            if kind not in ("CE", "PE", "FUT") or side not in ("BUY", "SELL") or not 1 <= lots <= int(self.cfg["max_lots"]):
+                raise ValueError(f"bad leg {lg}: kind CE/PE/FUT, side BUY/SELL, lots 1-{int(self.cfg['max_lots'])}")
+            k = float(lg.get("strike") or 0.0)
+            if kind != "FUT":
+                step = c["spec"]["step"]
+                if k <= 0 or abs(k - round(k / step) * step) > 1e-6 or abs(k / c["spot"] - 1) > 0.25:
+                    raise ValueError(f"strike {k} must be a multiple of {step:g} within 25% of the index")
+            leg = {"kind": kind, "side": side, "strike": k, "lots": lots}
+            leg["entry"] = self._leg_fill(leg, c, now)
+            if kind != "FUT" and leg["entry"] < 0.5:
+                raise ValueError(f"{kind} {k:g} is worth almost nothing (far out of the money)")
+            out.append(leg)
+        if not 1 <= len(out) <= 6:
+            raise ValueError("a strategy needs 1-6 legs")
+        return out
+
+    def strategy_analyze(self, name: str, legs: List[Dict[str, Any]], now: datetime) -> Dict[str, Any]:
+        if name not in SPECS:
+            return {"ok": False, "why": "index must be NIFTY/BANKNIFTY"}
+        c = self.fno_context(name, now)
+        try:
+            ls = self._normalize_legs(name, legs, c, now)
+        except ValueError as e:
+            return {"ok": False, "why": str(e)}
+        a = strat.analyze(ls, spot=c["spot"], lot=c["spec"]["lot"], t=c["t"], iv=c["iv"], fut_t=c["fut_t"], margin_pct=self.cfg["margin_pct"])
+        stop = min(a["max_loss"], self.cfg["max_loss_rs"]) if a["max_loss"] else self.cfg["max_loss_rs"]
+        target = round(0.6 * a["max_profit"], 0) if a["max_profit"] else round(stop * 1.5, 0)
+        return {"ok": True, "legs": ls, "analysis": a, "stop_pnl": -round(stop, 0), "target_pnl": target, "lot": c["spec"]["lot"],
+                "expiry": c["expiry"].isoformat(), "fut_expiry": c["fut_expiry"].isoformat()}
+
+    def _pkg_charges(self, lg: Dict[str, Any], px: float, lot: int, side: str) -> float:
+        qty = lg["lots"] * lot
+        if lg["kind"] == "FUT":
+            turn = px * qty
+            return round(20 + turn * 0.0000173 + 0.18 * (20 + turn * 0.0000173) + (turn * 0.0002 if side == "SELL" else 0) + (turn * 0.00002 if side == "BUY" else 0), 2)
+        return charges(px, qty, side)
+
+    def strategy_place(self, name: str, legs: List[Dict[str, Any]], note: str, now: datetime, label: str = "custom") -> Dict[str, Any]:
+        with _lock:
+            c0, d = self.cfg, self.state["day"]
+            if d["date"] != now.date().isoformat():
+                d.update({"date": now.date().isoformat(), "trades": 0, "pnl": 0.0})
+            if not (time.fromisoformat(c0["entry_after"]) <= now.time() < time.fromisoformat(c0["entry_before"])):
+                return {"ok": False, "why": "outside the options entry window"}
+            if len(self.state.setdefault("packages", [])) >= int(c0["max_packages"]):
+                return {"ok": False, "why": f"max open strategies ({int(c0['max_packages'])}) reached"}
+            if d["trades"] >= c0["max_trades_per_day"]: return {"ok": False, "why": "daily trade limit reached"}
+            if d["pnl"] <= -c0["daily_loss_rs"]: return {"ok": False, "why": "daily loss limit reached"}
+            r = self.strategy_analyze(name, legs, now)
+            if not r["ok"]:
+                return r
+            a = r["analysis"]
+            if a["margin"] + self.open_margin() > c0["capital_rs"] * c0["max_margin_pct"] / 100:
+                return {"ok": False, "why": f"needs margin about Rs {a['margin']:,.0f}; only Rs {max(c0['capital_rs'] * c0['max_margin_pct'] / 100 - self.open_margin(), 0):,.0f} of the budget is free", "analysis": a}
+            lot = r["lot"]; ec = sum(self._pkg_charges(lg, lg["entry"], lot, lg["side"]) for lg in r["legs"])
+            c = self.fno_context(name, now)
+            pkg = {"id": f"{name[:3]}{now.strftime('%H%M%S')}", "index": name, "label": label, "legs": r["legs"], "lot": lot,
+                   "expiry": r["expiry"], "fut_expiry": r["fut_expiry"], "entry_ts": now.isoformat(), "entry_spot": round(c["spot"], 2),
+                   "entry_charges": round(ec, 2), "margin": a["margin"], "stop_pnl": r["stop_pnl"], "target_pnl": r["target_pnl"],
+                   "reason": f"MANUAL strategy '{label}': {note} | VIX {c['vix']:.1f} ({self.price_source()})", "last_pnl": 0.0, "analysis": {k: a[k] for k in ("max_profit", "max_loss", "breakevens", "pop_pct", "greeks", "net_premium")}}
+            self.state.setdefault("packages", []).append(pkg); d["trades"] += 1
+            self._note(f"STRATEGY {label} {name}: {len(pkg['legs'])} legs, margin Rs {pkg['margin']:,.0f}, stop {pkg['stop_pnl']:,.0f}, target {pkg['target_pnl']:,.0f}")
+            self._save()
+            return {"ok": True, "package": pkg, "analysis": a}
+
+    def _pkg_pnl(self, pkg: Dict[str, Any], now: datetime) -> float:
+        """Net P&L if closed right now (model exit prices) after all charges."""
+        c = self.fno_context(pkg["index"], now)
+        # the context uses the *current* expiry; for a package opened earlier the expiry may differ, so price at its own expiry
+        c = {**c, "expiry": date.fromisoformat(pkg["expiry"]), "t": t_years(now, date.fromisoformat(pkg["expiry"])), "fut_t": t_years(now, date.fromisoformat(pkg["fut_expiry"]))}
+        tot, ch = 0.0, pkg["entry_charges"]
+        for lg in pkg["legs"]:
+            px = self._leg_fill(lg, c, now, closing=True)
+            qty = lg["lots"] * pkg["lot"]
+            tot += (px - lg["entry"]) * qty * (1 if lg["side"] == "BUY" else -1)
+            ch += self._pkg_charges(lg, px, pkg["lot"], "SELL" if lg["side"] == "BUY" else "BUY")
+        return round(tot - ch, 2)
+
+    def _close_package(self, pkg: Dict[str, Any], now: datetime, why: str) -> None:
+        pnl = self._pkg_pnl(pkg, now)
+        self.state["trades"].append({"index": pkg["index"], "strike": 0, "kind": pkg["label"], "side": "STRAT", "lots": len(pkg["legs"]),
+                                     "entry_premium": pkg["analysis"].get("net_premium"), "entry_ts": pkg["entry_ts"], "exit_premium": None,
+                                     "exit_ts": now.isoformat(), "exit_reason": why, "charges": pkg["entry_charges"], "net_pnl": pnl, "legs": pkg["legs"]})
+        self.state["day"]["pnl"] = round(self.state["day"]["pnl"] + pnl, 2)
+        self._note(f"EXIT strategy {pkg['label']} {pkg['index']}: {why}, net Rs {pnl:.0f}")
+
+    def _manage_packages(self, now: datetime) -> None:
+        if not self.state.setdefault("packages", []):
+            return
+        keep = []
+        for pkg in self.state.setdefault("packages", []):
+            try:
+                pnl = self._pkg_pnl(pkg, now); pkg["last_pnl"] = pnl
+                why = None
+                if now.time() >= time.fromisoformat(self.cfg["square_off"]): why = "square-off 15:10"
+                elif pnl <= pkg["stop_pnl"]: why = f"stop (P&L {pnl:,.0f} <= {pkg['stop_pnl']:,.0f})"
+                elif pnl >= pkg["target_pnl"]: why = f"target (P&L {pnl:,.0f} >= {pkg['target_pnl']:,.0f})"
+                if why: self._close_package(pkg, now, why)
+                else: keep.append(pkg)
+            except Exception as e:
+                self._note(f"package {pkg.get('id')} monitor error {type(e).__name__}; kept open"); keep.append(pkg)
+        self.state["packages"] = keep
+
+    def close_package(self, pid: str, now: datetime, why: str = "owner close") -> bool:
+        with _lock:
+            for pkg in list(self.state.setdefault("packages", [])):
+                if pkg["id"] == pid:
+                    self._close_package(pkg, now, why)
+                    self.state["packages"] = [k for k in self.state.setdefault("packages", []) if k is not pkg]
+                    self._save()
+                    return True
+        return False
+
     # ---- dashboard payload
-    def _live_positions(self) -> List[Dict[str, Any]]:
+    def _live_packages(self, now: Optional[datetime] = None) -> List[Dict[str, Any]]:
+        out, now = [], now or datetime.now(IST)
+        for pkg in self.state.setdefault("packages", []):
+            q = dict(pkg)
+            try:
+                q["unrealised"] = self._pkg_pnl(pkg, now)
+            except Exception as e:
+                q["live_error"] = f"{type(e).__name__}"
+            out.append(q)
+        return out
+
+    def _live_positions(self, now: Optional[datetime] = None) -> List[Dict[str, Any]]:
         """Open positions re-priced and re-analysed right now (greeks, break-even odds, scenarios move with spot, VIX and time)."""
-        out, now = [], datetime.now(IST)
+        out, now = [], now or datetime.now(IST)
         for pd_ in self.state["positions"]:
             q = {"side": "BUY", "margin": 0.0, **pd_}
             try:
                 p = OptPos(**pd_)
                 sp = SPECS[p.index]; spot = self.spot_fn(p.index); vix = self.vix_fn(); exp = date.fromisoformat(p.expiry)
                 mid = self.premium(p.index, p.kind, p.strike, exp, spot, now, vix)
-                exit_px = self._fill(mid, "SELL" if p.side == "BUY" else "BUY")
+                exit_px = self.fill_for(p.index, p.kind, p.strike, exp, mid, "SELL" if p.side == "BUY" else "BUY")
                 qty = p.lot * p.lots
+                sg = 1 if p.side == "BUY" else -1
+                exit_ch = charges(exit_px, qty, "SELL" if p.side == "BUY" else "BUY")
                 q.update(last_premium=round(mid, 2), exit_price=exit_px, spot=round(spot, 2),
-                         unrealised=round((exit_px - p.entry_premium) * qty * (1 if p.side == "BUY" else -1) - p.entry_charges, 2),
+                         mark_pnl=round((mid - p.entry_premium) * qty * sg, 2),                 # at the mid price, before any charges
+                         exit_charges_est=round(exit_ch, 2),
+                         # THE number shown everywhere: what you would net if you closed right now (exit at bid/ask, entry + exit charges)
+                         unrealised=round((exit_px - p.entry_premium) * qty * sg - p.entry_charges - exit_ch, 2),
                          live_analysis=analytics.analyze(kind=p.kind, side=p.side, spot=spot, strike=p.strike, t=t_years(now, exp), iv=vix / 100 * sp["iv_mult"],
                                                          entry=p.entry_premium, lot=p.lot, lots=p.lots, stop=p.stop, target=p.target, margin_pct=self.cfg["margin_pct"]))
             except Exception as e:
@@ -387,11 +677,12 @@ class OptionsPaper:
             out.append(q)
         return out
 
-    def snapshot(self) -> Dict[str, Any]:
+    def snapshot(self, now: Optional[datetime] = None) -> Dict[str, Any]:
+        pos, pk = self._live_positions(now), self._live_packages(now)          # priced ONCE so every number in this payload agrees
         tr = self.state["trades"]
         net = sum(t["net_pnl"] for t in tr)
         w = [t for t in tr if t["net_pnl"] > 0]; l = [t for t in tr if t["net_pnl"] <= 0]
-        return {"model_priced": True, "watch": self.watch, "positions": self._live_positions(), "margin_used": round(self.open_margin(), 0), "trades": tr[-30:], "log": self.log[:20],
+        return {"model_priced": True, "watch": self.watch, "positions": pos, "margin_used": round(self.open_margin(), 0), "packages": pk, "totals": self.totals(now, pos=pos, pk=pk), "trades": tr[-30:], "log": self.log[:20],
                 "day": self.state["day"], "config": self.cfg,
                 "stats": {"trades": len(tr), "net_pnl": round(net, 2), "win_rate": round(len(w) / len(tr) * 100, 1) if tr else 0,
                           "profit_factor": round(sum(t["net_pnl"] for t in w) / -sum(t["net_pnl"] for t in l), 2) if l and sum(t["net_pnl"] for t in l) < 0 else None},

@@ -11,7 +11,7 @@ import uuid
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -55,6 +55,20 @@ class OptReq(BaseModel):
     note: str = ""
     side: str = "BUY"               # BUY (long) or SELL (write the option)
     lots: Optional[int] = None      # default: sized by the per-trade risk limit
+
+
+class LegReq(BaseModel):
+    kind: str                       # CE / PE / FUT
+    side: str                       # BUY / SELL
+    strike: float = 0.0
+    lots: int = 1
+
+
+class StratReq(BaseModel):
+    index: str = "NIFTY"
+    legs: List[LegReq]
+    label: str = "custom"
+    note: str = ""
 
 
 class ChatReq(BaseModel):
@@ -217,7 +231,17 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
     def opt_bars(name: str):
         return _y("bars" + name, 20, lambda: system.md.index_candles(OPT_IDX[name], "5m", 5))
 
+    def _streaming() -> bool:
+        st = getattr(glive, "stream", None)
+        try:
+            return bool(st is not None and st.healthy())
+        except Exception:
+            return False
+
     def idx_last(name: str, ttl: float = 20):
+        # With the push stream healthy the index level is read from memory (free), so it is never more than ~1 s old; without it,
+        # keep the old cache so the REST fallback is not hammered. VIX moves slowly: 5 s with the stream, else 60 s.
+        ttl = (5.0 if name == "INDIA VIX" else 1.0) if _streaming() else ttl
         def go():
             sn = glive.index_snaps([name]).get(name)
             if sn:
@@ -226,12 +250,30 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
         return _y("last" + name, ttl, go)
 
     options = OptionsPaper(lambda: idx_last("INDIA VIX", 60), opt_bars, lambda n: idx_last(OPT_IDX[n]))
+    if settings.upstox_access_token:                           # real option chain (free Upstox analytics token); otherwise the model chain
+        from ..market_data.upstox_chain import UpstoxChain
+        options.real_chain = UpstoxChain(settings.upstox_access_token, settings.upstox_base_url)
 
     def options_tick():
         from ..trading.runner import market_open
         now = datetime.now(IST)
         if system.modes.mode == "PAPER" and not system.kill.engaged and market_open(now, system.cfg.config.holidays):
             options.tick(now)
+
+    def options_fast():
+        from ..trading.runner import market_open
+        now = datetime.now(IST)
+        if system.modes.mode == "PAPER" and not system.kill.engaged and market_open(now, system.cfg.config.holidays):
+            options.monitor(now)
+
+    async def options_fast_loop():
+        """Option stops / targets / square-off every 2 s (was every ~30 s with a spot up to 20 s old)."""
+        while True:
+            try:
+                await asyncio.wait_for(asyncio.to_thread(options_fast), timeout=30)
+            except Exception:
+                log.exception("options fast monitor failed")
+            await asyncio.sleep(2)
 
     async def options_loop():
         while True:
@@ -380,17 +422,18 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        btask = otask = rtask = dtask = atask = None
+        btask = otask = rtask = dtask = atask = ftask = None
         stask = asyncio.create_task(session_loop()) if (run_background and session_mgr) else None
         if run_background:
             runner.start()
             btask = asyncio.create_task(board_loop())
             otask = asyncio.create_task(options_loop())
+            ftask = asyncio.create_task(options_fast_loop())
             rtask = asyncio.create_task(radar_loop())
             dtask = asyncio.create_task(desk_loop())
             atask = asyncio.create_task(optagent_loop()) if optagent else None
         yield
-        for t_ in (btask, otask, rtask, dtask, atask, stask):
+        for t_ in (btask, otask, ftask, rtask, dtask, atask, stask):
             if t_:
                 t_.cancel()
         await runner.stop()
@@ -455,9 +498,31 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
         from ..monitoring.metrics import render
         return PlainTextResponse(render(system, glive, options))
 
+    def with_total(st: Dict[str, Any]) -> Dict[str, Any]:
+        """ONE portfolio number: equity book + options positions + option strategies, all on the 'net if closed now' definition."""
+        try:
+            ot = options.totals()
+        except Exception as e:
+            ot = {"error": f"{type(e).__name__}"}
+        eq_today = float(st.get("today_pnl", 0.0))
+        opt_today = float(ot.get("today", 0.0)) if "today" in ot else 0.0
+        st = dict(st)
+        st["options"] = ot
+        st["total_today_pnl"] = round(eq_today + opt_today, 2)
+        st["total_unrealised"] = round(system.pm.state().unrealised() + float(ot.get("unrealised", 0.0)), 2)
+        st["total_open_positions"] = int(st.get("open_positions", 0)) + int(ot.get("open_positions", 0)) + int(ot.get("open_strategies", 0))
+        st["pnl_note"] = "total = equity book (realised + unrealised) + options (realised + net-if-closed-now unrealised)"
+        return st
+
     @app.get("/api/status")
     def status():
-        return system.status()
+        return with_total(system.status())
+
+    @app.get("/api/pnl")
+    def pnl_summary():
+        st = with_total(system.status())
+        return {"total_today": st["total_today_pnl"], "total_unrealised": st["total_unrealised"], "equity_today": st["today_pnl"],
+                "equity_week": st["week_pnl"], "options": st["options"], "note": st["pnl_note"]}
 
     # ------------------------------------------------------------------ config / mode / kill
     @app.get("/api/config")
@@ -632,6 +697,47 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
     def options_analyze(index: str = "NIFTY", kind: str = "CE", side: str = "BUY", strike: Optional[float] = None, lots: Optional[int] = None):
         """What-if: price, size, greeks, break-even, odds, margin and a P&L scenario grid for a contract. Places nothing."""
         return options.analyze(index.upper(), kind.upper(), strike, side.upper(), lots, datetime.now(IST))
+
+    @app.get("/api/fno/chain")
+    def fno_chain(index: str = "NIFTY", strikes: int = Query(10, ge=3, le=25)):
+        """Model option chain + futures fair value + IV percentile. Read-only. (No OI/PCR/max pain: needs a licensed exchange feed.)"""
+        if index.upper() not in ("NIFTY", "BANKNIFTY"):
+            raise HTTPException(422, "index must be NIFTY or BANKNIFTY")
+        return options.chain(index.upper(), datetime.now(IST), strikes)
+
+    @app.get("/api/fno/presets")
+    def fno_presets(index: str = "NIFTY", lots: int = Query(1, ge=1, le=10)):
+        from ..options import strategies as _st
+        from ..options.paper import SPECS
+        idx = index.upper()
+        if idx not in SPECS:
+            raise HTTPException(422, "index must be NIFTY or BANKNIFTY")
+        c = options.fno_context(idx, datetime.now(IST))
+        atm = round(c["spot"] / c["spec"]["step"]) * c["spec"]["step"]
+        em = c["spot"] * c["iv"] * (max(c["t"], 1e-6) ** 0.5)
+        return {n: _st.preset(n, atm, c["spec"]["step"], lots, em=em) for n in _st.PRESET_NAMES}
+
+    @app.post("/api/fno/strategy/analyze")
+    def fno_analyze(req: StratReq):
+        """Payoff curve, break-evens, odds, greeks, margin for a multi-leg strategy. Places nothing."""
+        return options.strategy_analyze(req.index.upper(), [l.model_dump() for l in req.legs], datetime.now(IST))
+
+    @app.post("/api/fno/strategy/place", dependencies=[Depends(owner)])
+    def fno_place(req: StratReq):
+        if system.modes.mode != "PAPER":
+            raise HTTPException(409, "strategies are PAPER mode only")
+        if system.kill.engaged:
+            raise HTTPException(409, "kill switch engaged")
+        r = options.strategy_place(req.index.upper(), [l.model_dump() for l in req.legs], req.note or "dashboard", datetime.now(IST), req.label)
+        if not r["ok"]:
+            raise HTTPException(409, r["why"])
+        return r
+
+    @app.post("/api/fno/strategy/close/{pid}", dependencies=[Depends(owner)])
+    def fno_close(pid: str):
+        if not options.close_package(pid, datetime.now(IST)):
+            raise HTTPException(404, "no such open strategy")
+        return {"closed": pid}
 
     @app.post("/api/options/close/{index}", dependencies=[Depends(owner)])
     def options_close(index: str):
@@ -851,9 +957,15 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
         return system.perf_agent.report(mode or system.modes.mode, period)
 
     @app.get("/api/equity")
-    def equity(limit: int = Query(500, le=5000)):
+    def equity(limit: int = Query(500, le=5000), mode: Optional[str] = None):
+        """Equity curve of the CURRENT mode. Every restart boots RESEARCH and writes a capital-only snapshot there; mixing those
+        rows in drew fake spikes on the PAPER curve. Pass mode=ALL for everything."""
+        want = (mode or system.modes.mode).upper()
         with system.db.session() as s:
-            rows = s.scalars(select(EquityRow).order_by(EquityRow.id.desc()).limit(limit)).all()
+            q = select(EquityRow).order_by(EquityRow.id.desc()).limit(limit)
+            if want != "ALL":
+                q = select(EquityRow).where(EquityRow.mode == want).order_by(EquityRow.id.desc()).limit(limit)
+            rows = s.scalars(q).all()
         rows = list(reversed(rows))                                   # oldest first
         # A capital change (e.g. Rs 50k -> Rs 2L) is not performance. Where equity jumps by >50% between two snapshots, shift the older
         # points by the jump so the curve shows trading P&L only; the unshifted value stays in raw_equity.
@@ -1109,7 +1221,7 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
                 now = time.monotonic()
                 if now - last_full >= 1.0:
                     last_full = now
-                    frame = {"ts": datetime.now(IST).isoformat(), "status": await asyncio.to_thread(system.status),
+                    frame = {"ts": datetime.now(IST).isoformat(), "status": await asyncio.to_thread(lambda: with_total(system.status())),
                              "positions": [_with_live_price(p.to_dict()) for p in system.pm.positions.values()],
                              "prices": board["prices"], "prices_at": board["at"],
                              "indices": board["indices"], "feed": board.get("live"),

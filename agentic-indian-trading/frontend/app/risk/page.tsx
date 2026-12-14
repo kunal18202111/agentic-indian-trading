@@ -12,6 +12,8 @@ function Bar({ used, max, label }: { used: number; max: number; label: string })
 export default function Risk() {
   const r = useApi("/api/risk", 4000);
   const d = r.data;
+  const op = useApi<any>("/api/options", 3000);
+  const oc = op.data?.config, ot = op.data?.totals;
   const [msg, setMsg] = useState("");
   const release = async () => { try { setMsg(JSON.stringify(await send("/api/kill/release", "POST"))); r.reload(); } catch (e: any) { setMsg(e.message); } };
   return (
@@ -28,6 +30,13 @@ export default function Risk() {
         <Bar used={d?.exposure ?? 0} max={d?.max_deployment ?? 1} label="Capital deployed vs maximum deployment" />
         <Bar used={Math.max(0, -(d?.today_pnl ?? 0))} max={d?.daily_loss_limit ?? 1} label="Daily loss used" />
         <Bar used={Math.max(0, -(d?.week_pnl ?? 0))} max={d?.weekly_loss_limit ?? 1} label="Weekly loss used" /></div></Card>
+      <Card title="Options book risk (separate limits from the equity book above)">
+        <div className="space-y-3">
+          <Bar used={Math.max(0, -(ot?.today ?? 0))} max={oc?.daily_loss_rs ?? 1} label="Options loss today (realised + open) vs daily limit" />
+          <Bar used={ot?.margin_used ?? 0} max={((oc?.capital_rs ?? 0) * (oc?.max_margin_pct ?? 0)) / 100 || 1} label="Margin / premium in use vs margin budget" />
+          <div className="text-xs text-slate-400">Entries today {ot?.trades_today ?? 0} / {oc?.max_trades_per_day ?? "-"} · open {ot?.open_positions ?? 0} position(s) + {ot?.open_strategies ?? 0} strateg. (max {oc?.max_open ?? "-"} / {oc?.max_packages ?? "-"}) · per-trade loss cap {inr(oc?.max_loss_rs)}</div>
+        </div>
+      </Card>
       <Card title="Kill switch & halts">
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <span>Kill switch: {d?.kill_switch ? <Badge color="red">ENGAGED</Badge> : <Badge color="green">clear</Badge>}</span>

@@ -7,7 +7,7 @@ import { registerPinAsker, send, setPin } from "@/services/api";
 import { Badge, modeColor } from "./ui";
 import { ChatDock } from "./ChatDock";
 
-const NAV = [["/", "Overview"], ["/desk", "Trading Desk"], ["/market", "Live Market"], ["/research", "AI Research"], ["/ai", "AI Analyst & Paper Trial"], ["/radar", "Breakout Radar"], ["/rotation", "Rotation (monthly)"], ["/options", "Options (paper)"], ["/signals", "Signals"],
+const NAV = [["/", "Overview"], ["/desk", "Trading Desk"], ["/market", "Live Market"], ["/research", "AI Research"], ["/ai", "AI Analyst & Paper Trial"], ["/radar", "Breakout Radar"], ["/rotation", "Rotation (monthly)"], ["/options", "Options (paper)"], ["/fno", "F&O chain & builder"], ["/signals", "Signals"],
   ["/positions", "Positions"], ["/orders", "Orders"], ["/history", "Trade History"], ["/strategies", "Strategies"],
   ["/agents", "Agents"], ["/risk", "Risk"], ["/broker", "Broker & Live Gate"], ["/settings", "Settings"]];
 
@@ -70,7 +70,9 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           {age !== null && <Badge color={age > 60 ? "amber" : "slate"}>prices {age}s ago{age > 60 ? " (stale)" : ""}</Badge>}
           {lag !== null && <Badge color={lag > 5 ? "amber" : "green"}>tick lag {lag.toFixed(1)}s</Badge>}
           <span className={`text-xs ${connected ? "text-up" : "text-down"}`}>● {connected ? "live" : "disconnected"}</span>
-          {st && <span className="ml-auto text-sm tabular-nums">P&L today <b className={st.today_pnl >= 0 ? "text-up" : "text-down"}>₹{st.today_pnl}</b></span>}
+          {st && <span className="ml-auto text-sm tabular-nums" title={st.pnl_note ?? ""}>
+            Total P&L today <b className={(st.total_today_pnl ?? st.today_pnl) >= 0 ? "text-up" : "text-down"}>₹{Number(st.total_today_pnl ?? st.today_pnl).toLocaleString("en-IN", { maximumFractionDigits: 0 })}</b>
+            <span className="ml-2 text-xs text-slate-500">equity {Number(st.today_pnl).toLocaleString("en-IN", { maximumFractionDigits: 0 })} · options {Number(st.options?.today ?? 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })}</span></span>}
           <button onClick={stop} className="btn-danger">EMERGENCY STOP</button>
         </header>
         {msg && <div className="border-b border-line bg-red-950/40 px-5 py-1 text-xs text-red-300">{msg}</div>}

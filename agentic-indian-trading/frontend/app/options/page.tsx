@@ -2,23 +2,25 @@
 import { useState } from "react";
 import { useApi } from "@/hooks/useApi";
 import { get, send } from "@/services/api";
-import { Badge, Card, Err, Page, Stat, Table, inr, tone } from "@/components/ui";
+import { Badge, Card, Err, Page, Stat, Table, fmtIST, inr, tone } from "@/components/ui";
 
 export default function Options() {
-  const r = useApi<any>("/api/options", 5000);
-  const d = r.data, s = d?.stats;
+  const r = useApi<any>("/api/options", 2000);
+  const desk = useApi<any>("/api/desk", 30000);
+  const d = r.data, s = d?.stats, tt = d?.totals;
   const upnl = (p: any) => p.unrealised ?? ((p.last_premium - p.entry_premium) * p.lot * p.lots * (p.side === "SELL" ? -1 : 1) - (p.entry_charges ?? 0));
-  const openPnl = (d?.positions ?? []).reduce((a: number, p: any) => a + upnl(p), 0);
   return (
     <Page title="Index Options (PAPER, model-priced)" sub={d?.disclaimer ?? ""}>
       <Err error={r.error} />
       <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-        <Stat label="Paper trades" value={s?.trades ?? 0} sub={`win rate ${s?.win_rate ?? 0}% · PF ${s?.profit_factor ?? "-"}`} />
-        <Stat label="Net P&L (after charges)" value={inr(s?.net_pnl, 0)} cls={tone(s?.net_pnl)} />
-        <Stat label="Open position P&L (model)" value={inr(openPnl, 0)} cls={tone(openPnl)} sub={`${(d?.positions ?? []).length} open · before exit charges`} />
-        <Stat label="Today" value={inr(d?.day?.pnl, 0)} cls={tone(d?.day?.pnl)} sub={`${d?.day?.trades ?? 0}/${d?.config?.max_trades_per_day ?? "-"} trades`} />
-        <Stat label="Mode" value={d?.mode ?? "-"} sub="runs only in PAPER, market hours" />
+        <Stat label="Open P&L (positions + strategies)" value={inr(tt?.unrealised, 0)} cls={tone(tt?.unrealised)}
+          sub={`net if closed now · ${tt?.open_positions ?? 0} position(s) ${inr(tt?.unrealised_positions, 0)} + ${tt?.open_strategies ?? 0} strateg. ${inr(tt?.unrealised_strategies, 0)}`} />
+        <Stat label="Realised today" value={inr(tt?.realised_today, 0)} cls={tone(tt?.realised_today)} sub={`${tt?.closed_today ?? 0} closed today · ${tt?.trades_today ?? 0}/${d?.config?.max_trades_per_day ?? "-"} entries`} />
+        <Stat label="TODAY total (realised + open)" value={inr(tt?.today, 0)} cls={tone(tt?.today)} sub="the number to compare with the header" />
+        <Stat label="All-time realised (all days)" value={inr(s?.net_pnl, 0)} cls={tone(s?.net_pnl)} sub={`${s?.trades ?? 0} closed · win ${s?.win_rate ?? 0}% · PF ${s?.profit_factor ?? "-"}`} />
+        <Stat label="Mode / margin" value={d?.mode ?? "-"} sub={`margin in use ${inr(tt?.margin_used, 0)} · updates every 2 s`} />
       </div>
+      <div className="text-xs text-slate-500">One definition everywhere: <b>open P&L = what you would net if you closed this instant</b> (exit at bid/ask, entry + exit charges). It equals the number the trade books when closed. Realised = closed trades net of all charges.</div>
       <Ticket onDone={r.reload ?? (() => {})} />
       <Card title="What the system sees now (5m / 10m / 15m analysis, observed before any entry)">
         {Object.keys(d?.watch ?? {}).length === 0 && <div className="text-sm text-slate-500">Waiting for the first scan (every 5 minutes during market hours).</div>}
@@ -31,11 +33,11 @@ export default function Options() {
       </Card>
       <Card title={`Open option positions (model premium) · margin in use ${inr(d?.margin_used, 0)}`}>
         {(d?.positions ?? []).length === 0 && <div className="text-sm text-slate-500">No open option position</div>}
-        {(d?.positions ?? []).map((p: any, i: number) => <PositionCard key={i} p={p} pnl={upnl(p)} onDone={r.reload ?? (() => {})} />)}
+        {(d?.positions ?? []).map((p: any, i: number) => <PositionCard key={i} p={p} pnl={upnl(p)} bias={desk.data?.market?.bias ?? desk.data?.indices?.[p.index]?.bias} onDone={r.reload ?? (() => {})} />)}
       </Card>
-      <Card title="Closed option trades">
-        <Table cols={["Exit time", "Contract", "Entry", "Exit", "Why exited", "Charges", "Net"]}
-          rows={[...(d?.trades ?? [])].reverse().map((t: any) => [t.exit_ts?.slice(11, 19), `${t.side ?? "BUY"} ${t.index} ${t.strike} ${t.kind} x${t.lots}`, t.entry_premium, t.exit_premium, t.exit_reason, inr(t.charges, 0),
+      <Card title="Closed option trades (all days, newest first, with date)">
+        <Table cols={["Closed (IST)", "Contract", "Entry", "Exit", "Why exited", "Charges", "Net"]}
+          rows={[...(d?.trades ?? [])].sort((a: any, b: any) => String(b.exit_ts).localeCompare(String(a.exit_ts))).map((t: any) => [fmtIST(t.exit_ts), t.side === "STRAT" ? `STRATEGY ${t.kind} ${t.index}` : `${t.side ?? "BUY"} ${t.index} ${t.strike} ${t.kind} x${t.lots}`, t.entry_premium, t.exit_premium, t.exit_reason, inr(t.charges, 0),
             <span key="n" className={tone(t.net_pnl)}>{inr(t.net_pnl, 0)}</span>])} empty="No closed trades yet" />
       </Card>
       <Card title="Decision log">
@@ -77,12 +79,15 @@ function AnalysisView({ a }: { a: any }) {
             </tr>))}</tbody>
         </table>
       </div>
-      <div className="text-[11px] text-slate-500">{a.model}. Scenario P&L is before charges.</div>
+      <div className="text-[11px] text-slate-500">{a.model}. Scenario P&L is at the model mid price before charges, so the 0% row equals the "mark" above, not the net-if-closed number.</div>
     </div>
   );
 }
 
-function PositionCard({ p, pnl, onDone }: { p: any; pnl: number; onDone: () => void }) {
+function PositionCard({ p, pnl, bias, onDone }: { p: any; pnl: number; bias?: string; onDone: () => void }) {
+  // direction of the position: long call / short put = bullish; long put / short call = bearish
+  const dir = (p.kind === "CE") === (p.side === "BUY") ? "BULLISH" : "BEARISH";
+  const against = bias && (bias === "BULLISH" || bias === "BEARISH") && bias !== dir;
   const [msg, setMsg] = useState("");
   const [open, setOpen] = useState(true);
   async function close() {
@@ -97,7 +102,10 @@ function PositionCard({ p, pnl, onDone }: { p: any; pnl: number; onDone: () => v
         <button className="btn" onClick={() => setOpen(!open)}>{open ? "hide analysis" : "analysis"}</button>
         <button className="btn-danger" onClick={close}>Close now</button>
       </div>
-      <div className="mt-1 text-xs text-slate-400">entry {p.entry_premium} · now {p.last_premium} (exit price {p.exit_price}) · stop {p.stop} · target {p.target} · margin {inr(p.margin, 0)}</div>
+      <div className="mt-1 text-xs text-slate-400">entry {p.entry_premium} · mid {p.last_premium} · {p.side === "SELL" ? "buy-back (ask)" : "exit (bid)"} {p.exit_price} · stop {p.stop} · target {p.target} · margin {inr(p.margin, 0)}</div>
+      <div className="mt-1 text-xs text-slate-500">P&L {inr(pnl, 0)} = net if closed now (after spread, entry charges {inr(p.entry_charges, 0)} and estimated exit charges {inr(p.exit_charges_est, 0)}). At the mid price, before charges, the mark is {inr(p.mark_pnl, 0)}.</div>
+      <div className="mt-1 text-xs"><Badge color={dir === "BULLISH" ? "green" : "red"}>{dir} position</Badge>{bias && <span className="ml-2 text-slate-400">desk bias today: {bias}</span>}
+        {against && <span className="ml-2 text-amber-300">This position is AGAINST the desk's plan; it was entered manually, so the desk gate did not apply.</span>}</div>
       <div className="mt-1 text-xs text-slate-500">{p.reason}</div>
       {msg && <div className="text-xs text-red-300">{msg}</div>}
       {open && <div className="mt-2 border-t border-line pt-2"><AnalysisView a={p.live_analysis} /></div>}
