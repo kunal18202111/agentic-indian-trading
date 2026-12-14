@@ -64,14 +64,28 @@ export default function FnO() {
         <Stat label="Margin in use" value={inr(book.data?.margin_used, 0)} sub={`budget ${inr((book.data?.config?.capital_rs ?? 0) * (book.data?.config?.max_margin_pct ?? 0) / 100, 0)}`} />
       </div>
       {iv?.available && <div className="text-xs text-slate-400">IV is {iv.view}. 1y VIX range {iv.low_1y}–{iv.high_1y}. {iv.caveat}</div>}
-      <div className="text-xs text-amber-300">Not available without a licensed exchange feed: {(d?.unavailable ?? []).join(", ")}.</div>
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <Badge color={d?.source === "upstox" ? "green" : "amber"}>{d?.source === "upstox" ? `REAL chain (Upstox) · ${d?.fetched_ago_s ?? "-"}s old` : "MODEL chain (Black-Scholes)"}</Badge>
+        {d?.real_error && <span className="text-amber-300">{d.real_error}</span>}
+        {(d?.unavailable ?? []).length > 0 && <span className="text-amber-300">Not available in model mode: {(d?.unavailable ?? []).join(", ")}. Put a free Upstox Analytics token in UPSTOX_ACCESS_TOKEN to get them.</span>}
+      </div>
+      {d?.oi_summary && <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
+        <Stat label="PCR (OI)" value={d.oi_summary.pcr ?? "-"} sub={d.oi_summary.pcr > 1.2 ? "put-heavy (often read as supportive)" : d.oi_summary.pcr < 0.8 ? "call-heavy (often read as bearish)" : "balanced"} />
+        <Stat label="Max pain" value={fmt(d.oi_summary.max_pain, 0)} sub="expiry level least costly to option buyers" />
+        <Stat label="Resistance (max call OI)" value={fmt(d.oi_summary.resistance, 0)} />
+        <Stat label="Support (max put OI)" value={fmt(d.oi_summary.support, 0)} />
+        <Stat label="Call OI change" value={fmt(d.oi_summary.ce_oi_change, 0)} cls={tone(-d.oi_summary.ce_oi_change)} sub="vs previous close" />
+        <Stat label="Put OI change" value={fmt(d.oi_summary.pe_oi_change, 0)} cls={tone(d.oi_summary.pe_oi_change)} sub="vs previous close" />
+      </div>}
+      {d?.skew?.length > 0 && <div className="text-xs text-slate-400">IV skew (OTM side): {d.skew.map((s: any) => `${s.strike}:${s.iv_pct}%`).join("  ")}</div>}
 
-      <Card title="Option chain (model). Click a CE/PE price to add a leg: left click = BUY, Alt+click = SELL">
+      <Card title="Option chain. Click a CE/PE price to add a leg: left click = BUY, Alt+click = SELL">
         <div className="overflow-x-auto">
           <table className="w-full text-xs tabular-nums">
-            <thead><tr className="text-slate-500"><th>Δ</th><th>θ/day</th><th>IV%</th><th>CE bid</th><th>CE ask</th><th className="bg-slate-800 px-2">Strike</th><th>PE bid</th><th>PE ask</th><th>IV%</th><th>θ/day</th><th>Δ</th></tr></thead>
+            <thead><tr className="text-slate-500">{d?.source === "upstox" && <><th>OI</th><th>ΔOI</th><th>Vol</th></>}<th>Δ</th><th>θ/day</th><th>IV%</th><th>CE bid</th><th>CE ask</th><th className="bg-slate-800 px-2">Strike</th><th>PE bid</th><th>PE ask</th><th>IV%</th><th>θ/day</th><th>Δ</th>{d?.source === "upstox" && <><th>Vol</th><th>ΔOI</th><th>OI</th></>}</tr></thead>
             <tbody>{(d?.rows ?? []).map((r: any) => (
               <tr key={r.strike} className={r.atm ? "border-y border-sky-700" : ""}>
+                {d?.source === "upstox" && <><td className="text-slate-300">{fmt(r.ce.oi, 0)}</td><td className={tone(-(r.ce.oi_change ?? 0))}>{fmt(r.ce.oi_change, 0)}</td><td className="text-slate-500">{fmt(r.ce.volume, 0)}</td></>}
                 <td className={r.ce.itm ? "bg-sky-950/40" : ""}>{r.ce.delta}</td><td className={r.ce.itm ? "bg-sky-950/40" : ""}>{r.ce.theta_day}</td><td className={r.ce.itm ? "bg-sky-950/40" : ""}>{r.ce.iv_pct}</td>
                 <td className={`cursor-pointer hover:bg-slate-700 ${r.ce.itm ? "bg-sky-950/40" : ""}`} onClick={e => addLeg("CE", e.altKey ? "SELL" : "BUY", r.strike)}>{r.ce.bid}</td>
                 <td className={`cursor-pointer hover:bg-slate-700 ${r.ce.itm ? "bg-sky-950/40" : ""}`} onClick={e => addLeg("CE", e.altKey ? "SELL" : "BUY", r.strike)}>{r.ce.ask}</td>
@@ -79,6 +93,7 @@ export default function FnO() {
                 <td className={`cursor-pointer hover:bg-slate-700 ${r.pe.itm ? "bg-sky-950/40" : ""}`} onClick={e => addLeg("PE", e.altKey ? "SELL" : "BUY", r.strike)}>{r.pe.bid}</td>
                 <td className={`cursor-pointer hover:bg-slate-700 ${r.pe.itm ? "bg-sky-950/40" : ""}`} onClick={e => addLeg("PE", e.altKey ? "SELL" : "BUY", r.strike)}>{r.pe.ask}</td>
                 <td className={r.pe.itm ? "bg-sky-950/40" : ""}>{r.pe.iv_pct}</td><td className={r.pe.itm ? "bg-sky-950/40" : ""}>{r.pe.theta_day}</td><td className={r.pe.itm ? "bg-sky-950/40" : ""}>{r.pe.delta}</td>
+                {d?.source === "upstox" && <><td className="text-slate-500">{fmt(r.pe.volume, 0)}</td><td className={tone(r.pe.oi_change ?? 0)}>{fmt(r.pe.oi_change, 0)}</td><td className="text-slate-300">{fmt(r.pe.oi, 0)}</td></>}
               </tr>))}</tbody>
           </table>
         </div>

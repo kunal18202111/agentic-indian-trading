@@ -159,3 +159,51 @@ def test_strategy_rejections_and_future_margin():
     ch = o.chain("NIFTY", now)
     assert len(ch["rows"]) == 21 and ch["future"]["margin_est"] > 150000 and "open interest" in ch["unavailable"]
     assert o.flatten(now) == 0
+
+
+class _FakeReal:
+    available = True
+    last_error = None
+    last_ok = None
+
+    def __init__(self, rows, spot):
+        self.rows, self.spot = rows, spot
+
+    def expiries(self, index):
+        return [date(2026, 12, 15), date(2026, 12, 22)]
+
+    def get(self, index, expiry):
+        import time as _t
+        self.last_ok = _t.time()
+        return {"spot": self.spot, "rows": self.rows, "fetched_at": _t.time(),
+                "summary": {"pcr": 1.2, "max_pain": 25800, "total_ce_oi": 1, "total_pe_oi": 1, "ce_oi_change": 0, "pe_oi_change": 0, "resistance": 25900, "support": 25700}}
+
+
+def _q(ltp, bid, ask, oi=1000):
+    return {"ltp": ltp, "bid": bid, "ask": ask, "bid_qty": 1, "ask_qty": 1, "volume": 10, "oi": oi, "prev_oi": oi - 50, "close": ltp,
+            "iv": 13.0, "delta": 0.5, "gamma": 0.001, "theta": -9.0, "vega": 8.0, "pop": 50.0}
+
+
+def test_real_chain_prices_chain_and_fills():
+    o = _book(spot=25860.0)
+    rows = [{"strike": k, "ce": _q(200.0 - (k - 25800) / 2, 199.0 - (k - 25800) / 2, 201.0 - (k - 25800) / 2),
+             "pe": _q(120.0 + (k - 25800) / 2, 119.0 + (k - 25800) / 2, 121.0 + (k - 25800) / 2)} for k in range(25500, 26200, 50)]
+    o.real_chain = _FakeReal(rows, 25860.0)
+    now = datetime(2026, 12, 11, 11, 30, tzinfo=IST)
+    ch = o.chain("NIFTY", now)
+    assert ch["source"] == "upstox" and ch["oi_summary"]["max_pain"] == 25800 and ch["unavailable"] == [] and ch["skew"]
+    assert ch["rows"][0]["ce"]["oi"] == 1000 and ch["rows"][0]["ce"]["oi_change"] == 50
+    r = o.manual_entry("NIFTY", "CE", 25850.0, "t", now, side="BUY")
+    assert r["ok"] and r["position"]["entry_premium"] == 176.0           # the REAL ask, not mid + modelled spread
+    assert "REAL quotes" in r["position"]["reason"]
+    assert o.close_one("NIFTY", now) and o.state["trades"][-1]["exit_premium"] == 174.0     # real bid
+
+
+def test_real_chain_failure_falls_back_to_model():
+    o = _book()
+    class Dead(_FakeReal):
+        def get(self, index, expiry): return None
+        last_error = "PermissionError: Upstox rejected the token (HTTP 401)"
+    o.real_chain = Dead([], 0)
+    ch = o.chain("NIFTY", datetime(2026, 12, 11, 11, 30, tzinfo=IST))
+    assert ch["source"] == "model" and "rejected the token" in ch["real_error"] and "open interest" in ch["unavailable"]

@@ -240,6 +240,9 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
         return _y("last" + name, ttl, go)
 
     options = OptionsPaper(lambda: idx_last("INDIA VIX", 60), opt_bars, lambda n: idx_last(OPT_IDX[n]))
+    if settings.upstox_access_token:                           # real option chain (free Upstox analytics token); otherwise the model chain
+        from ..market_data.upstox_chain import UpstoxChain
+        options.real_chain = UpstoxChain(settings.upstox_access_token, settings.upstox_base_url)
 
     def options_tick():
         from ..trading.runner import market_open
