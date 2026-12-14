@@ -203,7 +203,7 @@ class LLMAnalyst:
         prompt = "Review this proposed trade. Input JSON:\n" + json.dumps(context, default=str, separators=(",", ":"))
         t0 = time.monotonic()
         try:
-            text = self.llm.complete(prompt, system=SYSTEM, max_tokens=2500, json_mode=True, timeout_s=timeout_s or self.timeout_s)   # type: ignore[attr-defined]
+            text = self.llm.complete(prompt, system=SYSTEM, max_tokens=2500, json_mode=True, timeout_s=timeout_s or self.timeout_s, name="analyst_review")   # type: ignore[attr-defined]
         except TypeError:                                     # an LLM implementation without the newer keyword arguments
             text = self.llm.complete(prompt, system=SYSTEM)  # type: ignore[attr-defined]
         except Exception as e:

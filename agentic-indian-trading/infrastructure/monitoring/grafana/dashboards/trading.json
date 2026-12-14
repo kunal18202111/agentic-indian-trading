@@ -1,0 +1,392 @@
+{
+ "title": "Agentic Trading",
+ "uid": "agentic-trading",
+ "schemaVersion": 39,
+ "version": 1,
+ "refresh": "5s",
+ "time": {
+  "from": "now-6h",
+  "to": "now"
+ },
+ "panels": [
+  {
+   "id": 1,
+   "title": "Equity (\u20b9)",
+   "type": "timeseries",
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 8,
+    "h": 6
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "targets": [
+    {
+     "expr": "trading_equity_inr",
+     "legendFormat": "equity",
+     "refId": "A"
+    },
+    {
+     "expr": "trading_capital_inr",
+     "legendFormat": "capital",
+     "refId": "B"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "currencyINR"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 2,
+   "title": "P&L today / week (\u20b9)",
+   "type": "timeseries",
+   "gridPos": {
+    "x": 8,
+    "y": 0,
+    "w": 8,
+    "h": 6
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "targets": [
+    {
+     "expr": "trading_today_pnl_inr",
+     "legendFormat": "today",
+     "refId": "A"
+    },
+    {
+     "expr": "trading_week_pnl_inr",
+     "legendFormat": "week",
+     "refId": "B"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "currencyINR"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 3,
+   "title": "Open positions (equity / options)",
+   "type": "timeseries",
+   "gridPos": {
+    "x": 16,
+    "y": 0,
+    "w": 8,
+    "h": 6
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "targets": [
+    {
+     "expr": "trading_open_positions",
+     "legendFormat": "equity",
+     "refId": "A"
+    },
+    {
+     "expr": "trading_options_open_positions",
+     "legendFormat": "options",
+     "refId": "B"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 4,
+   "title": "Feed tick lag (s) - delay behind the exchange",
+   "type": "timeseries",
+   "gridPos": {
+    "x": 0,
+    "y": 6,
+    "w": 8,
+    "h": 6
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "targets": [
+    {
+     "expr": "trading_feed_tick_lag_seconds",
+     "legendFormat": "lag",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 5,
+   "title": "Push stream healthy / messages per s",
+   "type": "timeseries",
+   "gridPos": {
+    "x": 8,
+    "y": 6,
+    "w": 8,
+    "h": 6
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "targets": [
+    {
+     "expr": "trading_feed_stream_healthy",
+     "legendFormat": "healthy",
+     "refId": "A"
+    },
+    {
+     "expr": "rate(trading_feed_messages_total[1m])",
+     "legendFormat": "msgs/s",
+     "refId": "B"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 6,
+   "title": "Feed reconnects",
+   "type": "timeseries",
+   "gridPos": {
+    "x": 16,
+    "y": 6,
+    "w": 8,
+    "h": 6
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "targets": [
+    {
+     "expr": "trading_feed_reconnects_total",
+     "legendFormat": "reconnects",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 7,
+   "title": "LLM latency p50 / p95 (s)",
+   "type": "timeseries",
+   "gridPos": {
+    "x": 0,
+    "y": 12,
+    "w": 8,
+    "h": 6
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "targets": [
+    {
+     "expr": "histogram_quantile(0.5, sum by (le) (rate(trading_llm_latency_seconds_bucket[15m])))",
+     "legendFormat": "p50",
+     "refId": "A"
+    },
+    {
+     "expr": "histogram_quantile(0.95, sum by (le) (rate(trading_llm_latency_seconds_bucket[15m])))",
+     "legendFormat": "p95",
+     "refId": "B"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 8,
+   "title": "LLM calls by outcome",
+   "type": "timeseries",
+   "gridPos": {
+    "x": 8,
+    "y": 12,
+    "w": 8,
+    "h": 6
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "targets": [
+    {
+     "expr": "sum by (outcome) (increase(trading_llm_calls_total[15m]))",
+     "legendFormat": "{{outcome}}",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 9,
+   "title": "API p95 latency by route (s)",
+   "type": "timeseries",
+   "gridPos": {
+    "x": 16,
+    "y": 12,
+    "w": 8,
+    "h": 6
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "targets": [
+    {
+     "expr": "histogram_quantile(0.95, sum by (le, path) (rate(trading_http_request_seconds_bucket[5m])))",
+     "legendFormat": "{{path}}",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 10,
+   "title": "Safety (1 = on)",
+   "type": "stat",
+   "gridPos": {
+    "x": 0,
+    "y": 18,
+    "w": 8,
+    "h": 6
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "targets": [
+    {
+     "expr": "trading_kill_switch",
+     "legendFormat": "kill switch",
+     "refId": "A"
+    },
+    {
+     "expr": "trading_halted",
+     "legendFormat": "halted",
+     "refId": "B"
+    },
+    {
+     "expr": "trading_audit_intact",
+     "legendFormat": "audit intact",
+     "refId": "C"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 11,
+   "title": "Last decision cycle age (s)",
+   "type": "timeseries",
+   "gridPos": {
+    "x": 8,
+    "y": 18,
+    "w": 8,
+    "h": 6
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "targets": [
+    {
+     "expr": "trading_last_cycle_age_seconds",
+     "legendFormat": "age",
+     "refId": "A"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 12,
+   "title": "Options net P&L (\u20b9, closed)",
+   "type": "timeseries",
+   "gridPos": {
+    "x": 16,
+    "y": 18,
+    "w": 8,
+    "h": 6
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prom"
+   },
+   "targets": [
+    {
+     "expr": "trading_options_net_pnl_inr",
+     "legendFormat": "net",
+     "refId": "A"
+    },
+    {
+     "expr": "trading_options_today_pnl_inr",
+     "legendFormat": "today",
+     "refId": "B"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "currencyINR"
+    },
+    "overrides": []
+   }
+  }
+ ],
+ "tags": [
+  "trading"
+ ]
+}

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import React, { useEffect, useState } from "react";
 import { LiveProvider, useLive } from "@/hooks/useLive";
-import { send } from "@/services/api";
+import { registerPinAsker, send, setPin } from "@/services/api";
 import { Badge, modeColor } from "./ui";
 
 const NAV = [["/", "Overview"], ["/desk", "Trading Desk"], ["/market", "Live Market"], ["/research", "AI Research"], ["/ai", "AI Analyst & Paper Trial"], ["/radar", "Breakout Radar"], ["/rotation", "Rotation (monthly)"], ["/options", "Options (paper)"], ["/signals", "Signals"],
@@ -12,6 +12,25 @@ const NAV = [["/", "Overview"], ["/desk", "Trading Desk"], ["/market", "Live Mar
 
 export function Shell({ children }: { children: React.ReactNode }) {
   return <LiveProvider><ShellInner>{children}</ShellInner></LiveProvider>;
+}
+
+function PinModal() {
+  const [ask, setAsk] = useState<null | { why: string; done: (v: string | null) => void }>(null);
+  const [val, setVal] = useState("");
+  const [remember, setRemember] = useState(true);
+  useEffect(() => { registerPinAsker((why) => new Promise((done) => { setVal(""); setAsk({ why, done }); })); return () => registerPinAsker(null); }, []);
+  if (!ask) return null;
+  const close = (v: string | null) => { if (v) setPin(v, remember); ask.done(v); setAsk(null); };
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" role="dialog" aria-modal="true">
+      <form className="card w-80 space-y-3" onSubmit={(e) => { e.preventDefault(); if (val) close(val); }}>
+        <div className="text-sm font-semibold">Owner PIN</div>
+        <div className="text-xs text-slate-400">{ask.why}</div>
+        <input autoFocus type="password" className="input w-full" value={val} onChange={(e) => setVal(e.target.value)} placeholder="owner PIN" />
+        <label className="flex items-center gap-2 text-xs text-slate-400"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />Remember on this device</label>
+        <div className="flex justify-end gap-2"><button type="button" className="btn" onClick={() => close(null)}>Cancel</button><button className="btn" disabled={!val}>Continue</button></div>
+      </form>
+    </div>);
 }
 
 function ShellInner({ children }: { children: React.ReactNode }) {
@@ -55,6 +74,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
         </header>
         {msg && <div className="border-b border-line bg-red-950/40 px-5 py-1 text-xs text-red-300">{msg}</div>}
         <div className="p-5">{children}</div>
+        <PinModal />
       </main>
     </div>
   );

@@ -114,8 +114,9 @@ class RunLog:
 class AnnouncementExtractor:
     """`complete(prompt) -> str` is injected (None = rules only). Returns validated Items; never raises."""
 
-    def __init__(self, complete: Optional[Callable[[str], str]] = None, log: Optional[RunLog] = None, model: str = "rules"):
+    def __init__(self, complete: Optional[Callable[[str], str]] = None, log: Optional[RunLog] = None, model: str = "rules", fewshot=None):
         self.complete, self.log, self.model, self.rules = complete, log, model, RulesExtractor()
+        self.fewshot = fewshot                       # llm_data.fewshot.FewShotBank: owner-labelled examples prepended to the prompt
 
     def extract(self, symbol: str, text: str, tier: int = 3, announced: Optional[date] = None, url: str = "") -> List[Item]:
         symbol = symbol.strip().upper(); t0 = time.time(); raw, err = None, None
@@ -127,7 +128,8 @@ class AnnouncementExtractor:
                                action=decide_action(e.severity, e.confidence, tier, True)) for e in base}
         if self.complete is not None:
             try:
-                raw = self.complete(PROMPT % ("|".join(e.value for e in EventType), symbol, text[:3000].replace("<", " ")))
+                shots = self.fewshot.block(text) if self.fewshot is not None else ""
+                raw = self.complete(shots + PROMPT % ("|".join(e.value for e in EventType), symbol, text[:3000].replace("<", " ")))
                 data = json.loads(raw[raw.index("["): raw.rindex("]") + 1])
                 hay = _norm(text)
                 for r in data:
@@ -208,7 +210,7 @@ def make_complete(api_key: Optional[str], model: str) -> Optional[Callable[[str]
 def make_complete_oss(llm) -> Optional[Callable[[str], str]]:
     """Adapter so the announcement extractor can use an OpenAICompatLLM (gpt-oss). Returns None when the server is down -> rules only."""
     def complete(prompt: str) -> str:
-        out = llm.complete(prompt, system="You are a precise information-extraction engine. Output JSON only.", max_tokens=800)
+        out = llm.complete(prompt, system="You are a precise information-extraction engine. Output JSON only.", max_tokens=800, name="news_extract")
         if out is None:
             raise RuntimeError(f"llm unavailable: {llm.last_error}")
         return out

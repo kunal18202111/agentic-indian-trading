@@ -26,8 +26,8 @@ export default function Settings() {
   return (
     <Page title="System Settings" sub="The only place capital and risk numbers are edited. Values are validated server-side; leverage and overnight positions cannot be enabled.">
       <Err error={c.error} />
-      <Card title="Owner PIN (kept in this browser tab only)"><div className="flex gap-2"><input type="password" className="input w-56" value={p} onChange={(e) => setP(e.target.value)} placeholder="OWNER_PIN from .env" />
-        <button className="btn" onClick={() => { setPin(p); setMsg("PIN stored for this tab."); }}>Use PIN</button></div></Card>
+      <Card title="Owner PIN (remembered on this device; you are also asked automatically when an action needs it)"><div className="flex gap-2"><input type="password" className="input w-56" value={p} onChange={(e) => setP(e.target.value)} placeholder="OWNER_PIN from .env" />
+        <button className="btn" onClick={() => { setPin(p, true); setMsg("PIN saved on this device."); }}>Use PIN</button></div></Card>
       <Card title="Capital & risk">
         <div className="grid gap-3 md:grid-cols-3">{FIELDS.map(([k, label, t]) => (<label key={k} className="text-xs text-slate-400">{label}
           <input className="input mt-1 w-full" type={t} step="any" value={form[k] ?? ""} onChange={(e) => setForm({ ...form, [k]: e.target.value })} /></label>))}</div>

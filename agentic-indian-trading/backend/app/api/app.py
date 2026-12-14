@@ -393,6 +393,23 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
     app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(",")],
                        allow_methods=["*"], allow_headers=["*"])
     app.state.system, app.state.runner = system, runner
+    from ..monitoring.langfuse_trace import tracer as _tracer
+    _tracer.configure(settings.langfuse_public_key or "", settings.langfuse_secret_key or "", settings.langfuse_host)
+
+    @app.middleware("http")
+    async def _http_metrics(request, call_next):
+        from ..monitoring import metrics as _m
+        t0 = time.perf_counter()
+        status = 500
+        try:
+            resp = await call_next(request)
+            status = resp.status_code
+            return resp
+        finally:
+            route = request.scope.get("route")
+            path = getattr(route, "path", None) or "unmatched"        # template, not the raw URL: keeps label cardinality bounded
+            if path != "/metrics":
+                _m.observe("trading_http_request_seconds", time.perf_counter() - t0, {"path": path, "method": request.method, "status": str(status)})
 
     def owner(x_owner_pin: Optional[str] = Header(default=None)) -> None:
         if not settings.owner_pin:
@@ -430,7 +447,7 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
     def metrics_endpoint():
         from fastapi.responses import PlainTextResponse
         from ..monitoring.metrics import render
-        return PlainTextResponse(render(system))
+        return PlainTextResponse(render(system, glive, options))
 
     @app.get("/api/status")
     def status():
@@ -758,7 +775,16 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
     def equity(limit: int = Query(500, le=5000)):
         with system.db.session() as s:
             rows = s.scalars(select(EquityRow).order_by(EquityRow.id.desc()).limit(limit)).all()
-        return [{"ts": r.ts.isoformat(), "equity": r.equity, "cash": r.cash, "mode": r.mode} for r in reversed(rows)]
+        rows = list(reversed(rows))                                   # oldest first
+        # A capital change (e.g. Rs 50k -> Rs 2L) is not performance. Where equity jumps by >50% between two snapshots, shift the older
+        # points by the jump so the curve shows trading P&L only; the unshifted value stays in raw_equity.
+        out, off = [], 0.0
+        for i in range(len(rows) - 1, -1, -1):
+            if i < len(rows) - 1 and rows[i].equity > 0 and abs(rows[i + 1].equity / rows[i].equity - 1) > 0.5:
+                off += rows[i + 1].equity - rows[i].equity
+            out.append({"ts": rows[i].ts.isoformat(), "equity": round(rows[i].equity + off, 2), "raw_equity": rows[i].equity,
+                        "cash": rows[i].cash, "mode": rows[i].mode, "rebased": bool(off)})
+        return out[::-1]
 
     @app.get("/api/risk")
     def risk():

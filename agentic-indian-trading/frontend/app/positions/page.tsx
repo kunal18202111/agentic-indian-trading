@@ -19,7 +19,7 @@ export default function Positions() {
           <input className="input w-32" value={sym} onChange={(e) => setSym(e.target.value.toUpperCase())} />
           <input className="input w-20" type="number" value={qty} onChange={(e) => setQty(Number(e.target.value))} />
           <button className="btn" onClick={() => act(() => send("/api/paper/demo-buy", "POST", { symbol: sym, qty }))}>Paper BUY</button>
-          <span className="text-xs text-slate-500">stop -0.3% · target +0.5% · needs the owner PIN (set it on the Settings page) · excluded from validation stats</span>
+          <span className="text-xs text-slate-500">stop -0.3% · target +0.5% · asks for the owner PIN the first time · excluded from validation stats</span>
         </div>
         {msg && <div className="mt-2 break-all text-xs text-slate-400">{msg}</div>}
       </Card>
@@ -29,7 +29,7 @@ export default function Positions() {
             x.target.toFixed(2), <span key="u" className={tone(x.unrealised)}>{inr(x.unrealised, 2)}</span>, x.entry_ts?.slice(11, 19), <span key="w" className="text-xs text-slate-400">{x.entry_reason}</span>, <button key="s" className="btn" onClick={() => act(() => send(`/api/paper/sell/${x.symbol}`, "POST"))}>Sell now</button>])} empty="No open positions" />
       </Card>
       <Card title="Broker positions"><Table cols={["Symbol", "Qty", "Avg", "Last", "P&L", "Product"]}
-        rows={(p.data?.broker_positions ?? []).map((x: any) => [x.symbol ?? x.error, x.qty, x.avg_price, x.last_price, x.pnl, x.product])} empty="No broker connected in this mode (or flat)" /></Card>
+        rows={(p.data?.broker_positions ?? []).map((x: any) => [x.symbol ?? x.error, x.qty, x.avg_price?.toFixed(2), x.last_price?.toFixed(2), <span key="p" className={tone(x.pnl)}>{inr(x.pnl, 2)}</span>, x.product])} empty="No broker connected in this mode (or flat)" /></Card>
     </Page>
   );
 }

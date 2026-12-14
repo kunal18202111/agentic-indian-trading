@@ -96,6 +96,7 @@ class TradingSystem:
         model_name = settings.llm_oss_model if (settings.llm_provider or "").lower() == "openai_compat" else settings.llm_model
         self.analyst = LLMAnalyst(llm, model_name, settings.llm_timeout_s)      # reviews proposals; cannot create/enlarge trades
         self.decision_agent = DecisionAgent(self.db, llm, self.analyst)
+        self._wire_event_guard(llm, settings)
         self.risk_agent = RiskAgent(self.db)
         self.exec_agent = ExecutionAgent(self.db, self.exec, self.pm)
         self.portfolio_agent = PortfolioAgent(self.db, self.pm)
@@ -107,6 +108,27 @@ class TradingSystem:
         self.last_tech: Dict[str, Any] = {}
         self.last_news: Dict[str, Any] = {}
         self.lock = threading.Lock()
+
+    def _wire_event_guard(self, llm, settings) -> None:
+        """Step 5 event guard: headlines -> structured events (rules always; LLM when configured, with the owner's labelled examples as
+        in-context shots) -> news-risk overlay. It can only RAISE risk; the RiskEngine still makes the final decision."""
+        from ..config import ROOT
+        from ..intel.extract import AnnouncementExtractor, EventGuard, RunLog, make_complete, make_complete_oss
+        from ..llm_data.dataset import load_extraction
+        from ..llm_data.fewshot import FewShotBank
+        self.event_guard = EventGuard()
+        self._seen_news: set = set()
+        prov = (settings.llm_provider or "").lower()
+        complete = make_complete_oss(llm) if prov == "openai_compat" else (make_complete(settings.anthropic_api_key, settings.llm_model) if prov == "anthropic" else None)
+        bank = None
+        try:
+            rows = load_extraction(ROOT / "research" / "intel" / "eval_seed.jsonl")
+            bank = FewShotBank(rows[: max(0, int(len(rows) * 0.65))], k=3) if rows else None      # same train part the eval scores against
+        except Exception:
+            log.exception("few-shot bank not loaded")
+        log_ = RunLog(ROOT / "research" / "intel" / "runs_live.jsonl")
+        self.extractor_rules = AnnouncementExtractor(None, log_, "rules")
+        self.extractor_llm = AnnouncementExtractor(complete, log_, settings.llm_oss_model if prov == "openai_compat" else settings.llm_model, fewshot=bank) if complete else None
 
     # ---- broker selection by mode ----
     def get_broker(self) -> Optional[Broker]:

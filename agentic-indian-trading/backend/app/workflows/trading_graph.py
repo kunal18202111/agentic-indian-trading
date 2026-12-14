@@ -2,9 +2,12 @@
 passes the deterministic RiskEngine and the ExecutionService gates, which no node can bypass."""
 from __future__ import annotations
 
+import logging
 from typing import Any, Dict, List, TypedDict
 
 from langgraph.graph import END, StateGraph
+
+log = logging.getLogger("trading_graph")
 
 
 class CycleState(TypedDict, total=False):
@@ -53,7 +56,22 @@ def build_graph(sys):                 # sys: TradingSystem (agents + services)
     def news(st: CycleState):
         news = sys.news_agent.assess([c.symbol for c in st["candidates"]], st["now"])
         guard = getattr(sys, "event_guard", None)            # Step 5: extracted announcement events can only RAISE news risk (RiskEngine rejects HIGH)
-        return {"news": guard.overlay(news, st["now"].date()) if guard is not None else news}
+        if guard is not None:
+            llm_budget = 4                                    # LLM-read headlines per cycle; the rest go through the fast rules extractor
+            for sym, v in news.items():
+                for it in (v.get("items") or []):
+                    key = (sym, it.get("title"))
+                    if not it.get("title") or key in sys._seen_news:
+                        continue
+                    sys._seen_news.add(key)
+                    ex = sys.extractor_llm if (sys.extractor_llm is not None and llm_budget > 0) else sys.extractor_rules
+                    llm_budget -= 1 if ex is sys.extractor_llm else 0
+                    try:
+                        guard.add(ex.extract(sym, it["title"], int(it.get("tier", 3)), st["now"].date()), st["now"].date())
+                    except Exception:
+                        log.exception("event extraction failed for %s", sym)
+            return {"news": guard.overlay(news, st["now"].date())}
+        return {"news": news}
 
     def strategy(st: CycleState):
         sigs = sys.strategy_agent.signals(st["candidates"], st["ctx"], cfg(), st["mode"])

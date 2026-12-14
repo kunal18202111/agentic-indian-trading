@@ -87,7 +87,25 @@ class OpenAICompatLLM(LLM):
         return ":11434" in self.url or "ollama" in self.url.lower()
 
     def complete(self, prompt: str, system: str = "", max_tokens: int = 600, json_mode: bool = False,
-                 timeout_s: Optional[float] = None) -> Optional[str]:
+                 timeout_s: Optional[float] = None, name: str = "llm") -> Optional[str]:
+        """Traced wrapper: Prometheus counters/latency always, Langfuse generation when configured. Never raises."""
+        t0 = time.perf_counter()
+        out = self._complete(prompt, system, max_tokens, json_mode, timeout_s)
+        dt = time.perf_counter() - t0
+        outcome = "ok" if out else ("cooldown" if dt < 0.001 else "error")
+        try:
+            from ..monitoring import metrics as _m
+            from ..monitoring.langfuse_trace import tracer
+            if outcome != "cooldown":
+                _m.observe_llm(outcome, dt, self.model)
+                tracer.generation(name, self.model, prompt, system, out, dt, outcome if outcome == "ok" else (self.last_error or outcome),
+                                  {"json_mode": json_mode, "max_tokens": max_tokens})
+        except Exception:
+            log.debug("llm observability failed", exc_info=True)
+        return out
+
+    def _complete(self, prompt: str, system: str = "", max_tokens: int = 600, json_mode: bool = False,
+                  timeout_s: Optional[float] = None) -> Optional[str]:
         if self._clock() < self._quiet_until:
             return None
         msgs = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]

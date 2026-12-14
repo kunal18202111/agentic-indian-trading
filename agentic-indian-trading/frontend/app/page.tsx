@@ -26,7 +26,7 @@ export default function Overview() {
       <Card title="Live prices (every tick)">
         <Table cols={["Symbol", "Last price", "Change", "Quote time"]}
           rows={Object.entries(live?.prices ?? {}).map(([sym, q]: any) => [sym,
-            <Flash key="p" value={q.ltp} className={q.dir > 0 ? "text-up" : q.dir < 0 ? "text-down" : ""}>{q.dir > 0 ? "▲ " : q.dir < 0 ? "▼ " : ""}{q.ltp.toFixed(2)}</Flash>,
+            <Flash key="p" value={q.ltp}>{q.ltp.toFixed(2)}</Flash>,
             <span key="c" className={tone(q.chg)}>{pct(q.chg)}</span>,
             new Date(q.ts).toLocaleTimeString("en-IN")])} empty="Prices appear during market hours (09:15-15:30 IST)" />
       </Card>
