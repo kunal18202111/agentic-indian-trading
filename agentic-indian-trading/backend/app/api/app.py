@@ -270,9 +270,11 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
             options.tick(now)
 
     def options_fast():
+        """Stops / targets / 15:10 square-off for open paper option positions. Runs in ANY mode and even with the kill switch on:
+        exits only reduce risk (before, a kill switch froze open option positions with no stop and no square-off)."""
         from ..trading.runner import market_open
         now = datetime.now(IST)
-        if system.modes.mode == "PAPER" and not system.kill.engaged and market_open(now, system.cfg.config.holidays):
+        if market_open(now, system.cfg.config.holidays):
             options.monitor(now)
 
     async def options_fast_loop():
@@ -488,9 +490,121 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
                 log.exception("session loop failed")
             await asyncio.sleep(60)
 
+    # ---- phone control while the owner is busy: Telegram commands (owner chat only, risk-reducing only) + end-of-day report ----
+    from ..notifications.telegram_control import TelegramControl, build_eod_report, rupees as _rs
+
+    def _opt_totals():
+        try:
+            return options.totals()
+        except Exception:
+            log.exception("options totals failed")
+            return None
+
+    def tg_status() -> str:
+        st, ot = system.status(), _opt_totals()
+        ks = st.get("kill_switch")
+        lc = system.last_cycle.get("at", "never")
+        feed = board.get("live", {})
+        return (f"Mode {st['mode']}" + (f" | KILL SWITCH ON ({ks.get('reason', '')})" if ks else "") +
+                f"\nToday equity {_rs(st['today_pnl'])}, week {_rs(st['week_pnl'])}" +
+                (f"\nOptions today {_rs(ot['today'])} ({ot['open_positions']} open)" if ot else "") +
+                f"\nOpen equity positions: {', '.join(system.pm.positions) or 'none'}" +
+                f"\nLast decision cycle: {str(lc)[11:19] or lc}\nFeed: {feed.get('source', '?')} {'OK' if feed.get('ok') else 'NOT OK ' + str(feed.get('error') or '')}"
+                + ("\nRisk halt: no new entries today" if st.get("halted") else ""))
+
+    def tg_positions() -> str:
+        lines = []
+        q = system.quotes(list(system.pm.positions)) if system.pm.positions else {}
+        for sym, p in system.pm.positions.items():
+            ltp = getattr(q.get(sym), "ltp", None)
+            un = ((p.entry - ltp) if p.short else (ltp - p.entry)) * p.qty if ltp else None
+            lines.append(f"{p.side} {sym} {p.qty} @ {p.entry:.2f} stop {p.stop:.2f}" + (f" ltp {ltp:.2f} {_rs(un)}" if un is not None else ""))
+        try:
+            for o in options._live_positions():
+                lines.append(f"{o['side']} {o['index']} {o['strike']:.0f}{o['kind']} {_rs(o.get('unrealised', 0))}")
+        except Exception:
+            log.exception("option positions failed")
+        return "\n".join(lines) or "No open positions."
+
+    def tg_pnl() -> str:
+        st, ot = system.status(), _opt_totals()
+        return f"Equity today {_rs(st['today_pnl'])}" + (f"\nOptions today {_rs(ot['today'])} (realised {_rs(ot['realised_today'])})" if ot else "")
+
+    def eod_text(now: Optional[datetime] = None) -> str:
+        now = now or datetime.now(IST)
+        day = now.date()
+        rows = [t for t in system.pm.journal(system.modes.mode if system.modes.mode != "RESEARCH" else "PAPER")
+                if t.exit_ts and t.exit_ts.astimezone(IST).date() == day]
+        trades = [{"symbol": t.symbol, "strategy": t.strategy, "net_pnl": float(t.net_pnl or 0)} for t in rows]
+        return build_eod_report(system.status(), trades, _opt_totals(), now)
+
+    def tg_pause() -> str:
+        system.kill.engage("paused from Telegram")
+        system.modes.force_research("paused from Telegram")
+        system.audit.record("kill_engaged", {"via": "telegram"}, actor="owner")
+        n = len(system.pm.positions)
+        return "Paused: kill switch ON, no new entries. Exits keep running." + (f" {n} equity position(s) still open - /flatten closes them." if n else "")
+
+    def tg_flatten() -> str:
+        out = system.emergency_stop(flatten=True)
+        try:
+            out["options_flattened"] = options.flatten(datetime.now(IST), "flatten from Telegram")
+        except Exception as e:
+            out.setdefault("errors", []).append(str(e))
+        system.audit.record("flatten", {"via": "telegram", **{k: v for k, v in out.items() if k != "errors"}}, actor="owner")
+        return (f"Kill switch ON. Closed {out.get('flattened', 0)} equity and {out.get('options_flattened', 0)} option position(s), "
+                f"cancelled {out.get('cancelled_orders', 0)} order(s)." + (f" Errors: {out['errors']}" if out.get("errors") else ""))
+
+    tg = TelegramControl(settings.telegram_bot_token, settings.telegram_chat_id,
+                         {"status": tg_status, "positions": tg_positions, "pnl": tg_pnl, "report": eod_text,
+                          "pause": tg_pause, "stop": tg_pause, "flatten": tg_flatten})
+
+    async def telegram_loop():
+        fails = 0
+        while True:
+            try:
+                await asyncio.wait_for(asyncio.to_thread(tg.poll_once, 20), timeout=45)
+                fails = 0
+            except Exception:
+                fails += 1
+                if fails in (1, 10):
+                    log.exception("telegram poll failed (%d)", fails)
+                await asyncio.sleep(min(60, 5 * fails))
+
+    from ..config import ROOT as _ROOT
+    _eod_file = _ROOT / "research" / "reports" / ".eod_sent"
+    try:
+        _eod_prev = _eod_file.read_text().strip() or None
+    except OSError:
+        _eod_prev = None
+    eod_state: Dict[str, Any] = {"sent": _eod_prev}          # persisted: a restart after 15:35 must not send the report again
+
+    def eod_tick():
+        from ..trading.runner import is_trading_day
+        now = datetime.now(IST)
+        if not is_trading_day(now, system.cfg.config.holidays) or not (15 * 60 + 35 <= now.hour * 60 + now.minute < 17 * 60):
+            return
+        if eod_state["sent"] == now.date().isoformat():
+            return
+        eod_state["sent"] = now.date().isoformat()
+        try:
+            _eod_file.parent.mkdir(parents=True, exist_ok=True)
+            _eod_file.write_text(eod_state["sent"])
+        except OSError:
+            log.warning("could not persist the end-of-day marker")
+        notifier.send("End of day", eod_text(now), "info")
+
+    async def eod_loop():
+        while True:
+            try:
+                await asyncio.wait_for(asyncio.to_thread(eod_tick), timeout=60)
+            except Exception:
+                log.exception("end-of-day report failed")
+            await asyncio.sleep(60)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        btask = otask = rtask = dtask = atask = ftask = None
+        btask = otask = rtask = dtask = atask = ftask = gtask = etask = None
         stask = asyncio.create_task(session_loop()) if (run_background and session_mgr) else None
         if run_background:
             runner.start()
@@ -500,8 +614,10 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
             rtask = asyncio.create_task(radar_loop())
             dtask = asyncio.create_task(desk_loop())
             atask = asyncio.create_task(optagent_loop()) if optagent else None
+            gtask = asyncio.create_task(telegram_loop()) if tg.enabled else None
+            etask = asyncio.create_task(eod_loop())
         yield
-        for t_ in (btask, otask, ftask, rtask, dtask, atask, stask):
+        for t_ in (btask, otask, ftask, rtask, dtask, atask, stask, gtask, etask):
             if t_:
                 t_.cancel()
         await runner.stop()
@@ -604,6 +720,10 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
         except ValueError as e:
             raise HTTPException(422, str(e))
 
+    @app.get("/api/telegram")
+    def telegram_status():
+        return {"enabled": tg.enabled, "last_error": tg.last_error, "eod_sent": eod_state["sent"]}
+
     @app.get("/api/mode")
     def get_mode():
         return {"mode": system.modes.mode, "modes": ["RESEARCH", "PAPER", "LIVE_MONITORING", "LIVE_AUTONOMOUS"]}
@@ -623,6 +743,11 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
     def kill(req: KillReq):
         """Emergency stop: intentionally NOT behind the PIN so it can always be pressed."""
         out = system.emergency_stop(flatten=req.flatten)
+        if req.flatten:
+            try:
+                out["options_flattened"] = options.flatten(datetime.now(IST), "emergency stop")
+            except Exception as e:
+                out.setdefault("errors", []).append(f"options flatten: {e}")
         notifier.send("EMERGENCY STOP", str(out), "error")
         return out
 

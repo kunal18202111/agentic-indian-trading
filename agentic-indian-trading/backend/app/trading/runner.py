@@ -20,9 +20,36 @@ RECONCILE_SECS = 120
 TICK_TIMEOUT = 150
 
 
+def builtin_holidays() -> set[str]:
+    """Exchange holidays from data/nse_holidays.txt (re-read when the file changes). Unreadable file = none (never blocks trading)."""
+    import os
+    from ..config import ROOT
+    p = ROOT / "data" / "nse_holidays.txt"
+    try:
+        m = os.path.getmtime(p)
+    except OSError:
+        return set()
+    if _HOL["mtime"] != m:
+        try:
+            _HOL["days"] = {ln.strip() for ln in p.read_text().splitlines() if ln.strip() and not ln.lstrip().startswith("#")}
+            _HOL["mtime"] = m
+        except Exception:
+            log.exception("could not read %s", p)
+    return _HOL["days"]
+
+
+_HOL: dict = {"mtime": None, "days": set()}
+
+
+def is_trading_day(now: datetime, holidays: list[str] | None = None) -> bool:
+    d = now.astimezone(IST).date()
+    iso = d.isoformat()
+    return d.weekday() < 5 and iso not in (holidays or []) and iso not in builtin_holidays()
+
+
 def market_open(now: datetime, holidays: list[str]) -> bool:
     now = now.astimezone(IST)
-    return now.weekday() < 5 and now.date().isoformat() not in holidays and OPEN <= now.time() <= CLOSE
+    return is_trading_day(now, holidays) and OPEN <= now.time() <= CLOSE
 
 
 class Runner:
