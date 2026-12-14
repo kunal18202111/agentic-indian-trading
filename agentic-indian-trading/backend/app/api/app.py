@@ -249,7 +249,8 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
             return float(system.md.index_candles(name, "5m", 1)["close"].iloc[-1])
         return _y("last" + name, ttl, go)
 
-    options = OptionsPaper(lambda: idx_last("INDIA VIX", 60), opt_bars, lambda n: idx_last(OPT_IDX[n]))
+    options = OptionsPaper(lambda: idx_last("INDIA VIX", 60), opt_bars, lambda n: idx_last(OPT_IDX[n]),
+                           cfg=lambda: system.cfg.config.options_view())      # live settings: edits in Settings / PUT /api/config apply at once
     if settings.upstox_access_token:                           # real option chain (free Upstox analytics token); otherwise the model chain
         from ..market_data.upstox_chain import UpstoxChain
         options.real_chain = UpstoxChain(settings.upstox_access_token, settings.upstox_base_url)
