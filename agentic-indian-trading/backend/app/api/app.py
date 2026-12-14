@@ -77,6 +77,12 @@ class ChatReq(BaseModel):
     text: str
 
 
+class PlaybookReq(BaseModel):
+    playbook: str
+    index: Optional[str] = None
+    direction: Optional[str] = None
+
+
 class ModeReq(BaseModel):
     mode: str
     confirm: Optional[str] = None
@@ -756,7 +762,7 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
         return r
 
     @app.get("/api/research/{index}")
-    def research(index: str):
+    def research_index(index: str):
         """The full pre-trade dossier for NIFTY/BANKNIFTY: desk plan, 5m/10m/15m/1h/daily technicals, global cues, heavyweight news, IV, and a
         readiness verdict for each of the four basic directional / range stances. Read-only."""
         idx = index.upper()
@@ -950,6 +956,37 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
             system.pm._save()
         return {"sold": ok}
 
+    # ---- assistant: one agent, many playbooks (read-only tools) ----
+    from pathlib import Path as _Path
+    from ..assistant.agent import AssistantAgent
+
+    def _trades_today():
+        today = datetime.now(IST).date().isoformat()
+        return [{"label": f"{t.get('side', 'BUY')} {t.get('index', '?')} {float(t.get('strike', 0)):.0f}{t.get('kind', '')}", "net_pnl": t.get("net_pnl", 0.0), "why": t.get("exit_reason", "")}
+                for t in options.state["trades"] if str(t.get("exit_ts", ""))[:10] == today]
+
+    def _opt_day():
+        d = dict(options.state["day"])
+        return d if d.get("date") == datetime.now(IST).date().isoformat() else {"date": "", "trades": 0, "pnl": 0.0}
+
+    assistant_ctx = {"status": system.status, "options": options.snapshot, "desk": lambda: desk.plan, "research": lambda ix: research_index(ix), "recs": lambda: recommendations(),
+                     "pnl": lambda: pnl_summary(), "equity_positions": lambda: list(system.pm.positions), "opt_cfg": lambda: options.cfg, "opt_day": _opt_day,
+                     "options_totals": options.totals, "trades_today": _trades_today}
+    assistant = AssistantAgent(assistant_ctx, getattr(system, "llm", None), _Path(__file__).resolve().parents[2] / "playbooks")
+
+    @app.get("/api/assistant/playbooks")
+    def assistant_playbooks():
+        return {"playbooks": assistant.listing(), "llm": type(getattr(system, "llm", None)).__name__,
+                "add_your_own": "drop a JSON file into backend/playbooks/ (id, title, triggers, steps of read-only tools)"}
+
+    @app.post("/api/assistant/run")
+    def assistant_run(req: PlaybookReq):
+        prm = {k: v.upper() for k, v in (("index", req.index), ("direction", req.direction)) if v}
+        r = assistant.run_id(req.playbook, prm)
+        if not r.get("ok"):
+            raise HTTPException(404, r["reply"])
+        return r
+
     @app.post("/api/chat", dependencies=[Depends(owner)])
     def chat(req: ChatReq):
         """Chat/voice assistant. Deterministic command parsing (chat_intent.parse), then the SAME guarded handlers the
@@ -957,6 +994,13 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
         from ..chat_intent import parse
         it = parse(req.text)
         kind = it["intent"]
+        import re as _re
+        asked = bool(_re.match(r"\s*(is it|is this|is that|should i|can i|could i|would it|do you think|why|how|what if|am i)\b", req.text, _re.I))
+        # informational questions go to the playbook agent; a question ("should I sell the put?") must never be read as a trade command
+        if kind in ("unknown", "status") or (asked and kind in ("options_trade", "equity_buy", "sell", "flatten_options")):
+            ans = assistant.handle(req.text)
+            if ans:
+                return {"ok": True, "intent": "playbook" if ans.get("playbook") else "answer", **ans}
         def fail(e: HTTPException):
             return {"ok": False, "intent": kind, "reply": f"Not done: {e.detail}"}
         try:
@@ -1017,7 +1061,7 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
                         f"risk at stop Rs {a['loss_at_stop']:,.0f}. {why}", "detail": r}
         except HTTPException as e:
             return fail(e)
-        return {"ok": False, "intent": "unknown", "reply": "I didn't understand that, so I did nothing. Say \"help\" for examples."}
+        return {"ok": False, "intent": "unknown", "reply": "I didn't understand that, so I did nothing. " + assistant.fallback_reply()}
 
     @app.get("/api/signals")
     def signals(limit: int = Query(100, le=500)):

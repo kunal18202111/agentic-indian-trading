@@ -94,6 +94,7 @@ class TradingSystem:
         self.strategy_agent = StrategyAgent(self.db, default_strategies())
         from ..agents.llm_analyst import LLMAnalyst
         model_name = settings.llm_oss_model if (settings.llm_provider or "").lower() == "openai_compat" else settings.llm_model
+        self.llm = llm
         self.analyst = LLMAnalyst(llm, model_name, settings.llm_timeout_s)      # reviews proposals; cannot create/enlarge trades
         self.decision_agent = DecisionAgent(self.db, llm, self.analyst)
         self._wire_event_guard(llm, settings)

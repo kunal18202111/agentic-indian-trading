@@ -1,0 +1,7 @@
+{
+  "id": "my_options_review",
+  "title": "Options review",
+  "description": "Example custom playbook: open options and strategies plus the risk budget. Copy this file to make your own.",
+  "triggers": ["\\boptions? review\\b", "\\breview (my )?options?\\b"],
+  "steps": [{"tool": "positions"}, {"tool": "risk_status"}, {"tool": "trade_log_today"}]
+}
