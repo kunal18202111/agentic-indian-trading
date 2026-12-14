@@ -1,0 +1,41 @@
+groups:
+  - name: trading
+    rules:
+      - alert: KillSwitchEngaged
+        expr: trading_kill_switch == 1
+        labels: { severity: page }
+        annotations: { summary: "Emergency stop engaged" }
+      - alert: RiskHalted
+        expr: trading_halted == 1
+        for: 1m
+        labels: { severity: page }
+        annotations: { summary: "A risk limit tripped or reconciliation failed" }
+      - alert: AuditChainBroken
+        expr: trading_audit_intact == 0
+        labels: { severity: page }
+        annotations: { summary: "Audit hash chain broken: stop and investigate" }
+      - alert: BackendDown
+        expr: absent(trading_equity_inr)
+        for: 5m
+        labels: { severity: page }
+        annotations: { summary: "Backend metrics missing for 5 minutes" }
+      - alert: FeedStreamDown
+        expr: trading_feed_stream_healthy == 0
+        for: 2m
+        labels: { severity: warn }
+        annotations: { summary: "Push market-data stream has delivered nothing for 20 s+ (REST fallback in use)" }
+      - alert: FeedLagHigh
+        expr: trading_feed_tick_lag_seconds > 10
+        for: 2m
+        labels: { severity: warn }
+        annotations: { summary: "Prices are more than 10 s behind the exchange" }
+      - alert: LLMSlowOrFailing
+        expr: histogram_quantile(0.95, sum by (le) (rate(trading_llm_latency_seconds_bucket[15m]))) > 30 or sum(rate(trading_llm_calls_total{outcome!="ok"}[15m])) > 0.05
+        for: 10m
+        labels: { severity: warn }
+        annotations: { summary: "LLM p95 latency above 30 s or failing: analyst/extractor falling back to rules" }
+      - alert: DecisionCycleStalled
+        expr: trading_last_cycle_age_seconds > 900
+        for: 5m
+        labels: { severity: warn }
+        annotations: { summary: "No decision cycle for 15 minutes" }

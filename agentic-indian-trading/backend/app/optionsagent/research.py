@@ -51,10 +51,12 @@ class Event(BaseModel):
 
 # ---- rules extractor (always available, deterministic) ----
 _RULES = [  # (regex, type, direction, severity)
-    (r"\b(fraud|forensic audit|siebi|sebi (?:order|probe|notice|ban)|ed (?:raid|probe)|cbi|arrest|insolvency|nclt|default(?:ed)? on|"
-     r"resignation of (?:auditor|statutory auditor)|auditor resign|delist)", EventType.FRAUD, Direction.DOWN, 3),
-    (r"\b(trading (?:halt|suspend)|suspension of trading|circuit)", EventType.REGULATORY, Direction.UNKNOWN, 3),
+    (r"\b(fraud|forensic audit|sebi\b.{0,80}\b(?:order|ban|barred?|restrain\w*|probe|notice|penalty|investigation)|"
+     r"enforcement directorate|\bed (?:raid|probe|notice)|probe into|cbi|arrest|insolvency|nclt|default(?:ed)? on|"
+     r"resignation of (?:the )?(?:statutory )?auditors?|auditors?\b.{0,60}\bresign|delist)", EventType.FRAUD, Direction.DOWN, 3),
+    (r"\b(trading (?:halt|suspend)|suspension of trading|circuit|trading in the securities\b.{0,60}\bsuspended|surveillance action)", EventType.REGULATORY, Direction.UNKNOWN, 3),
     (r"\b(financial results?|quarterly results?|earnings|unaudited results)\b", EventType.RESULTS, Direction.UNKNOWN, 2),
+    (r"\bresults?\b.{0,50}\b(disappoint|miss|weak|poor)", EventType.RESULTS, Direction.DOWN, 2),
     (r"\bboard meeting\b", EventType.BOARD_MEETING, Direction.UNKNOWN, 2),
     (r"\b(merger|amalgamation|demerger|acquisition|takeover|open offer|buyback)\b", EventType.MERGER, Direction.UNKNOWN, 2),
     (r"\b(split|sub-?division|bonus issue|rights issue|record date)\b", EventType.SPLIT_BONUS, Direction.NEUTRAL, 2),
@@ -62,7 +64,7 @@ _RULES = [  # (regex, type, direction, severity)
     (r"\b(upgrad|positive outlook)", EventType.RATING, Direction.UP, 1),
     (r"\b(guidance|profit warning|cuts? (?:fy|forecast))", EventType.GUIDANCE, Direction.DOWN, 2),
     (r"\b(dividend)\b", EventType.DIVIDEND, Direction.NEUTRAL, 1),
-    (r"\b(ceo|cfo|md)\b.*\b(resign|quit|steps? down|appoint)", EventType.MANAGEMENT, Direction.UNKNOWN, 2),
+    (r"\b(ceo|cfo|md|chief (?:executive|financial) officer|managing director)\b.*\b(resign|quit|steps? down|stepped down|appoint)", EventType.MANAGEMENT, Direction.UNKNOWN, 2),
     (r"\b(rbi (?:policy|mpc)|union budget|election result|fomc|monetary policy)", EventType.MACRO, Direction.UNKNOWN, 2),
 ]
 

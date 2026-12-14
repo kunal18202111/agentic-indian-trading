@@ -58,6 +58,9 @@ class Settings(BaseSettings):
     llm_base_url: str = "http://127.0.0.1:11434/v1"       # Ollama's OpenAI-compatible endpoint
     llm_oss_model: str = "gpt-oss:20b"
     llm_reasoning_effort: str = "medium"                   # gpt-oss: low/medium/high thinking. Qwen3.x: anything but "off" turns thinking on
+    langfuse_public_key: Optional[str] = None                # LLM tracing (self-host: docker compose --profile observability)
+    langfuse_secret_key: Optional[str] = None
+    langfuse_host: str = "http://127.0.0.1:3002"
     llm_timeout_s: float = 45.0                            # per AI-analyst call; a cycle also has a total budget (TradingConfig.llm_cycle_budget_s)
     telegram_bot_token: Optional[str] = None
     telegram_chat_id: Optional[str] = None

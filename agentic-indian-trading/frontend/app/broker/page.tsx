@@ -29,7 +29,7 @@ export default function Broker() {
           onClick={() => run(() => send("/api/mode", "POST", { mode: x }))}>{x}</button>)}</div>
         <div className="mt-3 flex flex-wrap items-center gap-2"><input className="input w-64" placeholder='type: ENABLE LIVE TRADING' value={phrase} onChange={(e) => setPhrase(e.target.value)} />
           <button className="btn-danger" disabled={!g.data?.can_enable_live} onClick={() => run(() => send("/api/mode", "POST", { mode: "LIVE_AUTONOMOUS", confirm: phrase }))}>Enable LIVE AUTONOMOUS (real money)</button></div>
-        <p className="mt-1 text-xs text-slate-500">Upgrades need the owner PIN (Settings). Downgrades and the emergency stop never do. The system always boots into RESEARCH.</p></Card>
+        <p className="mt-1 text-xs text-slate-500">Upgrades ask for the owner PIN. Downgrades and the emergency stop never do. The system always boots into RESEARCH.</p></Card>
       <Card title={`Live gate: ${g.data?.can_enable_live ? "ALL CHECKS PASS" : "locked"}`}>
         <ul className="space-y-1 text-sm">{(g.data?.checks ?? []).map((k: any) => <li key={k.name}>{k.ok ? "✅" : "❌"} <b>{k.name}</b> <span className="text-slate-400">{k.detail}</span></li>)}</ul></Card>
       <Card title="Compliance attestations (owner-only facts the code cannot verify)">
