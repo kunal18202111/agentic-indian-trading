@@ -9,7 +9,7 @@ What it does (nothing is tuned; the grid is fixed BEFORE any result is seen and 
      "what you get if you do the selection I would do";
   6. random-entry controls with the same exits/risk engine.
    python scripts/validate_equity.py [--workers 9] [--resume]
-Output: research/reports/step2_equity_validation.json  (+ equity_trials.jsonl). Not financial advice."""
+Output: research/reports/step2_equity_validation.json  (+ equity_trials.jsonl). Research output, not a guarantee."""
 import argparse, itertools, json, os, pickle, sys, time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path

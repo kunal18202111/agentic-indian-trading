@@ -1,7 +1,7 @@
 "use client";
 import { useApi } from "@/hooks/useApi";
 import { Badge, Card, Err, Page, Stat, Table, tone } from "@/components/ui";
-import { ResearchPanel } from "@/components/Readiness";
+import { Recommendations, ResearchPanel } from "@/components/Readiness";
 
 const bcol = (b: string) => (b === "BULLISH" ? "green" : b === "BEARISH" ? "red" : "slate");
 
@@ -11,7 +11,7 @@ export default function Desk() {
   const idx = d?.indices ?? {};
   const o = d?.options?.NIFTY;
   return (
-    <Page title="Trading Desk" sub="Observes 09:15-09:45, locks a written plan, then only allows the engines to trade what the plan permits. It places no orders itself. Option premiums are model prices.">
+    <Page title="Trading Desk" sub="Observes 09:15-09:45, locks a written plan, then only allows the engines to trade what the plan permits. It shows BUY / SELL / WAIT recommendations and places no orders itself. Option premiums are model prices.">
       <Err error={r.error} />
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Desk status" value={d?.status ?? "-"} sub={d?.locked_at ? `plan locked ${d.locked_at.slice(11, 16)}` : "plan locks at 09:45"} />
@@ -19,6 +19,7 @@ export default function Desk() {
         <Stat label="India VIX" value={d?.market?.vix ?? "-"} sub={d?.market ? `${d.market.vix_change_pct >= 0 ? "+" : ""}${d.market.vix_change_pct}% today` : ""} />
         <Stat label="Entry gate" value={d?.gate_enabled ? "ON" : "OFF"} sub={d?.event_risk ? "EVENT RISK: no entries" : "no event risk"} />
       </div>
+      <Recommendations />
       <ResearchPanel index="NIFTY" />
       <ResearchPanel index="BANKNIFTY" />
       <Card title="Desk note"><div className="text-sm text-slate-200">{d?.summary ?? "Loading..."}</div></Card>

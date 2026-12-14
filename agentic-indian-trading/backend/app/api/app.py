@@ -771,6 +771,25 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
                                            iv=d["iv"], analysis={"entry_cost": 0, "reward_risk": None}, stop_rs=options.cfg["max_loss_rs"], entry_before=options.cfg["entry_before"])
         return {**d, "as_of": now.isoformat(), "stances": stances, "price": d["deep"]["price"]}
 
+    @app.get("/api/recommendations")
+    def recommendations():
+        """BUY / SELL / WAIT calls for NIFTY, BANKNIFTY and the radar stocks, each with entry, invalidation, targets and the checks behind it.
+        A call is only BUY or SELL when the pre-trade research gate says GO. Read-only: it places nothing."""
+        from ..desk import recommend as _rec
+        now = datetime.now(IST)
+        calls = []
+        for idx in ("NIFTY", "BANKNIFTY"):
+            d = research_dossier(idx, now)
+            st = {}
+            for lab, direction, inst in (("bullish", "UP", "long_premium"), ("bearish", "DOWN", "long_premium"), ("range-bound", "NEUTRAL", "short_premium")):
+                st[lab] = _ready.evaluate(direction=direction, instrument=inst, index=idx, now=now, desk=d["desk"], deep=d["deep"], glob=d["glob"], news=d["news"],
+                                          iv=d["iv"], analysis={"entry_cost": 0, "reward_risk": None}, stop_rs=options.cfg["max_loss_rs"], entry_before=options.cfg["entry_before"])
+            calls.append(_rec.index_call(idx, d, st, ((desk.plan or {}).get("options") or {}).get(idx)))
+        p = desk.plan or {}
+        return {"as_of": now.isoformat(), "index_calls": calls, "stock_calls": _rec.stock_calls(p.get("stocks", []), (p.get("market") or {}).get("bias", "NEUTRAL")),
+                "global": (research_dossier("NIFTY", now)["glob"] or {}).get("summary"), "note": _rec.NOTE,
+                "session": None if desk_status(now) in ("ACTIVE", "LOCKED", "OBSERVING") else "Market is closed: these are the setups from the last session. They are re-checked at the next open and may no longer hold."}
+
     @app.get("/api/options/analyze")
     def options_analyze(index: str = "NIFTY", kind: str = "CE", side: str = "BUY", strike: Optional[float] = None, lots: Optional[int] = None):
         """What-if: price, size, greeks, break-even, odds, margin and a P&L scenario grid for a contract. Places nothing."""
@@ -943,7 +962,15 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
         try:
             if kind == "help":
                 return {"ok": True, "intent": kind, "reply": "Try: \"take a trade in options\", \"buy NIFTY call\", \"buy BANKNIFTY put 52000\", "
-                        "\"buy 10 RELIANCE\", \"sell RELIANCE\", \"close options\", \"show positions\". Paper mode only; every risk limit still applies."}
+                        "\"buy 10 RELIANCE\", \"sell RELIANCE\", \"close options\", \"show positions\", \"what should I buy?\" (recommendations). Paper mode only; every risk limit still applies."}
+            if kind == "recommend":
+                rc = recommendations()
+                lines = [f"{c['headline']} (confidence {c['confidence']})" for c in rc["index_calls"]]
+                top = [x for x in rc["stock_calls"] if x["action"] in ("BUY", "SELL")][:3]
+                lines += [f"{x['action']} {x['symbol']} near {x['price']}, stop {x['stop']}, targets {x['target_1']} / {x['target_2']}" for x in top]
+                if not top:
+                    lines.append("No stock passes the checks as a BUY or SELL right now.")
+                return {"ok": True, "intent": kind, "reply": " | ".join(lines) + " | " + rc["note"], "detail": rc}
             if kind == "unsupported":
                 return {"ok": False, "intent": kind, "reply": it["why"]}
             if kind == "status":
