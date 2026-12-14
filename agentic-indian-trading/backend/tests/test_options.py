@@ -60,7 +60,7 @@ def test_loss_limit_blocks_oversized_lot_and_daily_limits_apply(tmp_path, monkey
     spot = {"v": 25000.0}
     o = _opt(tmp_path, monkeypatch, spot, max_loss_rs=500.0)
     o._maybe_enter("NIFTY", UP, NOW); assert not o.state["positions"] and any("skipped" in m for m in o.log)
-    o2 = _opt(tmp_path, monkeypatch, spot); o2.state["day"]["trades"] = 2
+    o2 = _opt(tmp_path, monkeypatch, spot); o2.state["day"]["trades"] = 6
     o2._maybe_enter("NIFTY", UP, NOW); assert not o2.state["positions"]
     o3 = _opt(tmp_path, monkeypatch, spot); o3._maybe_enter("NIFTY", UP, NOW.replace(hour=15)); assert not o3.state["positions"]   # outside window
 
@@ -85,3 +85,50 @@ def test_manual_entry_respects_limits():
     o.state["positions"] = []
     assert not o.manual_entry("BANKNIFTY", "CE", None, "x", now)["ok"]                   # one lot risks more than the limit
     assert not o.manual_entry("NIFTY", "CE", None, "x", now.replace(hour=15))["ok"]       # outside the entry window
+
+
+def _book(spot=25700.0, **cfg):
+    import app.options.paper as opm
+    o = opm.OptionsPaper(lambda: 15.0, lambda n: None, lambda n: spot if n == "NIFTY" else spot * 2.5, cfg or None)
+    o.state = {"positions": [], "trades": [], "day": {"date": None, "trades": 0, "pnl": 0.0}}
+    o._save = lambda: None
+    return o
+
+
+def test_short_option_entry_pnl_and_exit_signs():
+    o = _book()
+    now = datetime(2026, 12, 11, 11, 30, tzinfo=IST)
+    r = o.manual_entry("NIFTY", "PE", None, "t", now, side="SELL")
+    assert r["ok"] and r["position"]["side"] == "SELL" and r["analysis"]["max_loss"] is None
+    p = r["position"]
+    assert p["stop"] > p["entry_premium"] > p["target"]                       # short: stop above, target below
+    assert p["margin"] > 50_000                                               # margin blocked, not just premium
+    o._manage(now)                                                            # unchanged market: stays open
+    assert len(o.state["positions"]) == 1
+    o.spot_fn = lambda n: 24800.0                                              # market falls hard: short put loses
+    o._manage(now)
+    t = o.state["trades"][-1]
+    assert "stop" in t["exit_reason"] and t["net_pnl"] < 0 and t["side"] == "SELL"
+
+
+def test_short_profits_when_premium_decays_and_sizing_respects_risk():
+    o = _book()
+    now = datetime(2026, 12, 11, 11, 30, tzinfo=IST)
+    o.manual_entry("NIFTY", "CE", None, "t", now, side="SELL")
+    o.spot_fn = lambda n: 25200.0                                              # falls: short call gains
+    o._manage(now)
+    t = o.state["trades"][-1]
+    assert "target" in t["exit_reason"] and t["net_pnl"] > 0
+    big = _book(max_loss_rs=100000.0, max_lots=10)
+    r = big.manual_entry("NIFTY", "CE", None, "t", now, side="SELL", lots=10)
+    assert not r["ok"] and "margin" in r["why"]                                # 10 short lots exceed the margin budget
+
+
+def test_second_index_allowed_and_analyze_places_nothing():
+    o = _book()
+    now = datetime(2026, 12, 11, 11, 30, tzinfo=IST)
+    a = o.analyze("NIFTY", "CE", None, "BUY", None, now)
+    assert a["ok"] and a["analysis"]["pop_pct"] > 0 and not o.state["positions"]
+    assert o.manual_entry("NIFTY", "CE", None, "t", now)["ok"]
+    assert not o.manual_entry("NIFTY", "PE", None, "t", now)["ok"]            # same index twice is refused
+    assert o.close_one("NIFTY", now) and not o.state["positions"] and o.state["trades"]

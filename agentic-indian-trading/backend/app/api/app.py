@@ -53,6 +53,8 @@ class OptReq(BaseModel):
     kind: str                       # CE or PE
     strike: Optional[float] = None  # default: at the money
     note: str = ""
+    side: str = "BUY"               # BUY (long) or SELL (write the option)
+    lots: Optional[int] = None      # default: sized by the per-trade risk limit
 
 
 class ChatReq(BaseModel):
@@ -620,10 +622,22 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
             raise HTTPException(409, "manual option trades are PAPER mode only")
         if system.kill.engaged:
             raise HTTPException(409, "kill switch engaged")
-        r = options.manual_entry(req.index.upper(), req.kind.upper(), req.strike, req.note, datetime.now(IST))
+        r = options.manual_entry(req.index.upper(), req.kind.upper(), req.strike, req.note, datetime.now(IST),
+                                 side=req.side.upper(), lots=req.lots)
         if not r["ok"]:
             raise HTTPException(409, r["why"])
         return r
+
+    @app.get("/api/options/analyze")
+    def options_analyze(index: str = "NIFTY", kind: str = "CE", side: str = "BUY", strike: Optional[float] = None, lots: Optional[int] = None):
+        """What-if: price, size, greeks, break-even, odds, margin and a P&L scenario grid for a contract. Places nothing."""
+        return options.analyze(index.upper(), kind.upper(), strike, side.upper(), lots, datetime.now(IST))
+
+    @app.post("/api/options/close/{index}", dependencies=[Depends(owner)])
+    def options_close(index: str):
+        if not options.close_one(index.upper(), datetime.now(IST)):
+            raise HTTPException(404, "no open option position on that index")
+        return {"closed": index.upper()}
 
     @app.get("/api/rotation")
     def rotation():
@@ -752,12 +766,17 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
                 st = system.status()
                 snap = options.snapshot()
                 ops = snap.get("positions") or []
+                opl = sum(p.get("unrealised", 0) for p in ops)
                 return {"ok": True, "intent": kind, "reply": f"Mode {st['mode']}. Equity Rs {st['equity']:,.0f}, today {st['today_pnl']:+,.0f}. "
-                        f"{st['open_positions']} equity position(s): {', '.join(system.pm.positions) or 'none'}. {len(ops)} option position(s)."}
+                        f"{st['open_positions']} equity position(s): {', '.join(system.pm.positions) or 'none'}. "
+                        f"{len(ops)} option position(s)" + (": " + "; ".join(f"{p['side']} {p['index']} {p['strike']:.0f}{p['kind']} {p.get('unrealised', 0):+,.0f}" for p in ops) if ops else "") + "."}
             if kind == "sell":
                 r = paper_sell(it["symbol"])
                 return {"ok": bool(r["sold"]), "intent": kind, "reply": f"Sold {it['symbol']}." if r["sold"] else f"Could not sell {it['symbol']}."}
             if kind == "flatten_options":
+                if it.get("index"):
+                    ok = options.close_one(it["index"], datetime.now(IST), "owner close (chat)")
+                    return {"ok": ok, "intent": kind, "reply": f"Closed the {it['index']} option position." if ok else f"No open {it['index']} option position."}
                 n = options.flatten(datetime.now(IST))
                 return {"ok": True, "intent": kind, "reply": f"Closed {n} paper option position(s)."}
             if kind == "equity_buy":
@@ -771,8 +790,20 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
                     sn = glive.index_snaps([nm]).get(nm)
                     k = "CE" if (sn is None or (sn.change_pct or 0) >= 0) else "PE"
                     why = f" You gave no direction, so I followed today's {it['index']} move ({'up' if k == 'CE' else 'down'}); that is a simple rule, not a proven edge."
-                r = options_manual(OptReq(index=it["index"], kind=k, strike=it["strike"], note="chat command"))
-                return {"ok": True, "intent": kind, "reply": f"Paper option trade taken: {it['index']} {k}.{why}", "detail": r}
+                side = it.get("side", "BUY")
+                if it.get("analyze_only"):
+                    r = options_analyze(it["index"], k, side, it["strike"], it.get("lots"))
+                    if not r.get("ok"):
+                        return {"ok": False, "intent": kind, "reply": f"Cannot price that: {r.get('why')}"}
+                    a = r["analysis"]
+                    return {"ok": True, "intent": kind, "detail": r, "reply": f"{side} {it['index']} {r['contract']['strike']:.0f}{k} x{r['contract']['lots']}: "
+                            f"break-even {a['breakeven']:,.0f}, model win chance {a['pop_pct']}%, loss at stop Rs {a['loss_at_stop']:,.0f}, "
+                            f"gain at target Rs {a['gain_at_target']:,.0f}, margin Rs {a['margin']:,.0f}. {a['notes'][0]} Nothing was placed."}
+                r = options_manual(OptReq(index=it["index"], kind=k, strike=it["strike"], note="chat command", side=side, lots=it.get("lots")))
+                a, pz = r["analysis"], r["position"]
+                return {"ok": True, "intent": kind, "reply": f"Paper trade taken: {side} {it['index']} {pz['strike']:.0f}{k} x{pz['lots']} @ {pz['entry_premium']} "
+                        f"(stop {pz['stop']}, target {pz['target']}). Break-even {a['breakeven']:,.0f}, model win chance {a['pop_pct']}%, "
+                        f"risk at stop Rs {a['loss_at_stop']:,.0f}. {why}", "detail": r}
         except HTTPException as e:
             return fail(e)
         return {"ok": False, "intent": "unknown", "reply": "I didn't understand that, so I did nothing. Say \"help\" for examples."}

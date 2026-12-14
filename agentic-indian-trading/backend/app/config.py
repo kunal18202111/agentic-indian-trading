@@ -135,17 +135,25 @@ class TradingConfig(BaseModel):
 
     # --- index options (paper only, model priced). One config source: these used to live in a private dict in options/paper.py ---
     opt_enabled_indices: List[str] = Field(default_factory=lambda: ["NIFTY", "BANKNIFTY"])
-    opt_observe_cycles: int = Field(3, ge=1)
+    opt_observe_cycles: int = Field(2, ge=1)
     opt_stop_pct: float = Field(25.0, gt=0, lt=100)
     opt_target_pct: float = Field(50.0, gt=0)
     opt_max_loss_rs: float = Field(3500.0, gt=0)
-    opt_max_trades_per_day: int = Field(2, ge=1)
-    opt_daily_loss_rs: float = Field(3500.0, gt=0)
+    opt_max_trades_per_day: int = Field(6, ge=1)
+    opt_daily_loss_rs: float = Field(7000.0, gt=0)
     opt_entry_after: str = "09:45"
     opt_entry_before: str = "14:00"
     opt_square_off: str = "15:10"
     opt_half_spread_pct: float = Field(0.6, ge=0)
     opt_min_half_spread: float = Field(0.30, ge=0)
+    opt_capital_rs: float = Field(200000.0, gt=0)          # paper capital the options book may use
+    opt_max_open: int = Field(2, ge=1)                     # concurrent option positions (one per index)
+    opt_max_lots: int = Field(4, ge=1)
+    opt_max_margin_pct: float = Field(80.0, gt=0, le=90)   # of opt_capital_rs: premium paid + estimated margin on shorts
+    opt_margin_pct: float = Field(9.0, gt=0)              # rough margin on a short index option, % of contract value (real SPAN differs)
+    opt_sell_stop_pct: float = Field(30.0, gt=0)           # short: stop when the premium rises this much
+    opt_sell_target_pct: float = Field(50.0, gt=0, lt=100) # short: take profit when the premium has fallen this much
+    opt_sell_vix_min: float = Field(18.0, gt=0)            # auto-entry sells (instead of buys) when India VIX is at least this
 
     def options_view(self) -> Dict[str, Any]:
         """The options module's settings, keyed the way it reads them (prefix stripped)."""

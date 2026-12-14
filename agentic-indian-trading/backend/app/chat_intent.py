@@ -30,18 +30,22 @@ def parse(text: str) -> Dict[str, Any]:
         return {"intent": "unsupported", "why": "use the red Kill button in the header; the assistant does not touch the kill switch"}
     if re.search(r"\b(GO LIVE|LIVE MODE|REAL MONEY)\b", u):
         return {"intent": "unsupported", "why": "going live needs the owner PIN, a typed phrase and the validation gate; the assistant cannot do it"}
-    if re.search(r"\b(CLOSE|EXIT|SQUARE ?OFF|FLATTEN)\b.*\b(OPTION|OPTIONS)\b|\b(OPTION|OPTIONS)\b.*\b(CLOSE|EXIT|SQUARE ?OFF|FLATTEN)\b", u):
-        return {"intent": "flatten_options"}
+    if re.search(r"\b(CLOSE|EXIT|SQUARE ?OFF|FLATTEN)\b.*\b(OPTION|OPTIONS|CALL|PUT)\b|\b(OPTION|OPTIONS)\b.*\b(CLOSE|EXIT|SQUARE ?OFF|FLATTEN)\b", u):
+        idx = _index(t)
+        return {"intent": "flatten_options", "index": idx if idx else None}
     m = re.search(r"\b(SELL|CLOSE|EXIT)\s+(?:MY\s+)?([A-Z&\-]{2,15})\b", u)
-    if m and m.group(2) not in _STOP:
+    if m and m.group(2) not in _STOP and not re.search(r"\b(OPTION|OPTIONS|CALL|PUT|CE|PE|LOTS?)\b", u) and m.group(2) not in INDICES:
         return {"intent": "sell", "symbol": m.group(2)}
     if re.search(r"\b(POSITIONS?|P&L|PNL|PROFIT|STATUS|HOW AM I DOING|PORTFOLIO)\b", u):
         return {"intent": "status"}
-    if re.search(r"\b(OPTION|OPTIONS|CALL|PUT|CE|PE)\b", u) and re.search(r"\b(TAKE|BUY|ENTER|PLACE|OPEN|TRADE|GO LONG)\b", u):
+    if re.search(r"\b(OPTION|OPTIONS|CALL|PUT|CE|PE)\b", u) and re.search(r"\b(TAKE|BUY|SELL|SHORT|WRITE|ENTER|PLACE|OPEN|TRADE|GO LONG|ANALY[SZ]E|CHECK)\b", u):
+        side = "SELL" if re.search(r"\b(SELL|SHORT|WRITE)\b", u) else "BUY"
+        lots = re.search(r"\b(\d{1,2})\s+LOTS?\b", u)
         kind = "CE" if re.search(r"\b(CE|CALL|BULLISH|UP)\b", u) else "PE" if re.search(r"\b(PE|PUT|BEARISH|DOWN)\b", u) else None
         s = re.search(r"\b(\d{4,6})\b", u)
-        return {"intent": "options_trade", "index": _index(t) or "NIFTY", "kind": kind,
-                "strike": float(s.group(1)) if s else None}
+        return {"intent": "options_trade", "index": _index(t) or "NIFTY", "kind": kind, "side": side,
+                "strike": float(s.group(1)) if s else None, "lots": int(lots.group(1)) if lots else None,
+                "analyze_only": bool(re.search(r"\b(ANALY[SZ]E|CHECK|WHAT IF)\b", u))}
     m = re.search(r"\b(?:BUY|TAKE|PURCHASE)\s+(?:(\d{1,3})\s+)?(?:SHARES?\s+(?:OF\s+)?)?([A-Z&\-]{2,15})\b", u)
     if m and m.group(2) not in _STOP:
         q = re.search(r"\b(\d{1,3})\s+(?:SHARES?|QTY)\b", u)
