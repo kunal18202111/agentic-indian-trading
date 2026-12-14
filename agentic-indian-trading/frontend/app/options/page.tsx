@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { ReadinessCard } from "@/components/Readiness";
 import { useApi } from "@/hooks/useApi";
 import { get, send } from "@/services/api";
 import { Badge, Card, Err, Page, Stat, Table, fmtIST, inr, tone } from "@/components/ui";
@@ -117,15 +118,16 @@ function Ticket({ onDone }: { onDone: () => void }) {
   const [f, setF] = useState({ index: "NIFTY", kind: "CE", side: "BUY", strike: "", lots: "" });
   const [res, setRes] = useState<any>(null);
   const [msg, setMsg] = useState("");
+  const [force, setForce] = useState(false);
   const q = () => `index=${f.index}&kind=${f.kind}&side=${f.side}` + (f.strike ? `&strike=${f.strike}` : "") + (f.lots ? `&lots=${f.lots}` : "");
   async function analyze() {
-    setMsg(""); setRes(null);
+    setMsg(""); setRes(null); setForce(false);
     try { setRes(await get(`/api/options/analyze?${q()}`)); } catch (e: any) { setMsg(String(e?.message ?? e)); }
   }
   async function place() {
     setMsg("");
     try {
-      const r = await send("/api/options/manual", "POST", { index: f.index, kind: f.kind, side: f.side, strike: f.strike ? Number(f.strike) : null, lots: f.lots ? Number(f.lots) : null, note: "dashboard ticket" });
+      const r = await send("/api/options/manual", "POST", { index: f.index, kind: f.kind, side: f.side, strike: f.strike ? Number(f.strike) : null, lots: f.lots ? Number(f.lots) : null, note: "dashboard ticket", force });
       setMsg(`Placed (paper): ${f.side} ${f.index} ${r.position.strike} ${f.kind} x${r.position.lots} @ ${r.position.entry_premium}`); setRes(null); onDone();
     } catch (e: any) { setMsg(`Not placed: ${String(e?.message ?? e)}`); }
   }
@@ -145,6 +147,8 @@ function Ticket({ onDone }: { onDone: () => void }) {
       {msg && <div className="mt-2 text-sm text-amber-300">{msg}</div>}
       {res && !res.ok && <div className="mt-2 text-sm text-red-300">Cannot place: {res.why}</div>}
       {res?.contract && <div className="mt-2 text-xs text-slate-300">{res.contract.side} {res.contract.index} {res.contract.strike} {res.contract.kind} x{res.contract.lots} · exp {res.contract.expiry} · fill {res.contract.entry_premium} · stop {res.contract.stop} · target {res.contract.target}</div>}
+      {res?.readiness && <ReadinessCard rep={res.readiness} />}
+      {res?.readiness && res.readiness.verdict !== "GO" && <label className="mt-1 flex items-center gap-2 text-xs text-amber-300"><input type="checkbox" checked={force} onChange={e => setForce(e.target.checked)} />Override the research verdict (owner decision, logged)</label>}
       {res?.analysis && <div className="mt-2"><AnalysisView a={res.analysis} /></div>}
     </Card>
   );

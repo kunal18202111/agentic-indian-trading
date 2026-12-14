@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
+import { ReadinessCard } from "@/components/Readiness";
 import { useApi } from "@/hooks/useApi";
 import { get, send } from "@/services/api";
 import { Badge, Card, Err, Page, Stat, inr, tone } from "@/components/ui";
@@ -18,6 +19,7 @@ export default function FnO() {
   const [label, setLabel] = useState("custom");
   const [an, setAn] = useState<any>(null);
   const [msg, setMsg] = useState("");
+  const [force, setForce] = useState(false);
   const d = ch.data;
 
   useEffect(() => {
@@ -37,7 +39,7 @@ export default function FnO() {
   const addLeg = (kind: string, side: string, strike: number) => { setLegs(l => [...l, { kind, side, strike, lots: 1 }]); setLabel("custom"); };
   async function place() {
     try {
-      const r = await send("/api/fno/strategy/place", "POST", { index, legs, label, note: "F&O page" });
+      const r = await send("/api/fno/strategy/place", "POST", { index, legs, label, note: "F&O page", force });
       setMsg(`Placed (paper): ${label}, margin ${inr(r.package.margin, 0)}`); setLegs([]); book.reload?.();
     } catch (e: any) { setMsg(`Not placed: ${String(e?.message ?? e)}`); }
   }
@@ -114,6 +116,8 @@ export default function FnO() {
             <button className="text-slate-400 hover:text-white" onClick={() => setLegs(legs.filter((_, j) => j !== i))}>✕</button>
           </div>))}
         {an && !an.ok && <div className="mt-2 text-sm text-red-300">{an.why}</div>}
+        {an?.readiness && <ReadinessCard rep={an.readiness} />}
+        {an?.readiness && an.readiness.verdict !== "GO" && <label className="mt-1 flex items-center gap-2 text-xs text-amber-300"><input type="checkbox" checked={force} onChange={e => setForce(e.target.checked)} />Override the research verdict (owner decision, logged)</label>}
         {a && <div className="mt-3 space-y-3">
           <div className="grid grid-cols-2 gap-2 md:grid-cols-6">
             <Stat label="Max profit" value={a.max_profit === null ? "unlimited" : inr(a.max_profit, 0)} cls="text-up" />

@@ -1,6 +1,7 @@
 "use client";
 import { useApi } from "@/hooks/useApi";
 import { Badge, Card, Err, Page, Stat, Table, tone } from "@/components/ui";
+import { ResearchPanel } from "@/components/Readiness";
 
 const bcol = (b: string) => (b === "BULLISH" ? "green" : b === "BEARISH" ? "red" : "slate");
 
@@ -18,6 +19,8 @@ export default function Desk() {
         <Stat label="India VIX" value={d?.market?.vix ?? "-"} sub={d?.market ? `${d.market.vix_change_pct >= 0 ? "+" : ""}${d.market.vix_change_pct}% today` : ""} />
         <Stat label="Entry gate" value={d?.gate_enabled ? "ON" : "OFF"} sub={d?.event_risk ? "EVENT RISK: no entries" : "no event risk"} />
       </div>
+      <ResearchPanel index="NIFTY" />
+      <ResearchPanel index="BANKNIFTY" />
       <Card title="Desk note"><div className="text-sm text-slate-200">{d?.summary ?? "Loading..."}</div></Card>
       <div className="grid gap-3 md:grid-cols-2">
         {Object.values(idx).map((v: any) => (
