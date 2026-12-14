@@ -31,6 +31,17 @@ PROMPT = ("You extract structured events from ONE exchange announcement or news 
           "supports the event). Do not give advice or predictions. If nothing material, return [].\nSymbol: %s\n<text>%s</text>")
 
 
+# Generic quote pages and "stocks to watch" listicles announce nothing: they only cost an LLM call and produced false RESULTS flags
+# (e.g. "ICICI Bank Share Price Today - scanx.trade"). Real announcements never put the words "share price" in a title.
+_NOISE_TITLE = re.compile(r"\b(share|stock) price\b|\bstock quote\b|\blive (?:stock|share|price)|\bstocks? to (?:watch|buy|track)\b|\bbuzzing stocks\b|"
+                          r"\bprice (?:today|live|chart)\b|\bfair value\b|\bstock (?:analysis|forecast)\b|\b(?:nse|bse) india live\b", re.I)
+
+
+def is_noise_title(title: str) -> bool:
+    """True for quote pages / listicles. Applied only to headlines, never to exchange announcements (tier 1)."""
+    return bool(_NOISE_TITLE.search(title or ""))
+
+
 class Action(str, Enum):
     NONE = "NONE"; FLAG = "FLAG"; VETO = "VETO"
 
