@@ -231,7 +231,17 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
     def opt_bars(name: str):
         return _y("bars" + name, 20, lambda: system.md.index_candles(OPT_IDX[name], "5m", 5))
 
+    def _streaming() -> bool:
+        st = getattr(glive, "stream", None)
+        try:
+            return bool(st is not None and st.healthy())
+        except Exception:
+            return False
+
     def idx_last(name: str, ttl: float = 20):
+        # With the push stream healthy the index level is read from memory (free), so it is never more than ~1 s old; without it,
+        # keep the old cache so the REST fallback is not hammered. VIX moves slowly: 5 s with the stream, else 60 s.
+        ttl = (5.0 if name == "INDIA VIX" else 1.0) if _streaming() else ttl
         def go():
             sn = glive.index_snaps([name]).get(name)
             if sn:
@@ -249,6 +259,21 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
         now = datetime.now(IST)
         if system.modes.mode == "PAPER" and not system.kill.engaged and market_open(now, system.cfg.config.holidays):
             options.tick(now)
+
+    def options_fast():
+        from ..trading.runner import market_open
+        now = datetime.now(IST)
+        if system.modes.mode == "PAPER" and not system.kill.engaged and market_open(now, system.cfg.config.holidays):
+            options.monitor(now)
+
+    async def options_fast_loop():
+        """Option stops / targets / square-off every 2 s (was every ~30 s with a spot up to 20 s old)."""
+        while True:
+            try:
+                await asyncio.wait_for(asyncio.to_thread(options_fast), timeout=30)
+            except Exception:
+                log.exception("options fast monitor failed")
+            await asyncio.sleep(2)
 
     async def options_loop():
         while True:
@@ -397,17 +422,18 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        btask = otask = rtask = dtask = atask = None
+        btask = otask = rtask = dtask = atask = ftask = None
         stask = asyncio.create_task(session_loop()) if (run_background and session_mgr) else None
         if run_background:
             runner.start()
             btask = asyncio.create_task(board_loop())
             otask = asyncio.create_task(options_loop())
+            ftask = asyncio.create_task(options_fast_loop())
             rtask = asyncio.create_task(radar_loop())
             dtask = asyncio.create_task(desk_loop())
             atask = asyncio.create_task(optagent_loop()) if optagent else None
         yield
-        for t_ in (btask, otask, rtask, dtask, atask, stask):
+        for t_ in (btask, otask, ftask, rtask, dtask, atask, stask):
             if t_:
                 t_.cancel()
         await runner.stop()
@@ -472,9 +498,31 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
         from ..monitoring.metrics import render
         return PlainTextResponse(render(system, glive, options))
 
+    def with_total(st: Dict[str, Any]) -> Dict[str, Any]:
+        """ONE portfolio number: equity book + options positions + option strategies, all on the 'net if closed now' definition."""
+        try:
+            ot = options.totals()
+        except Exception as e:
+            ot = {"error": f"{type(e).__name__}"}
+        eq_today = float(st.get("today_pnl", 0.0))
+        opt_today = float(ot.get("today", 0.0)) if "today" in ot else 0.0
+        st = dict(st)
+        st["options"] = ot
+        st["total_today_pnl"] = round(eq_today + opt_today, 2)
+        st["total_unrealised"] = round(system.pm.state().unrealised() + float(ot.get("unrealised", 0.0)), 2)
+        st["total_open_positions"] = int(st.get("open_positions", 0)) + int(ot.get("open_positions", 0)) + int(ot.get("open_strategies", 0))
+        st["pnl_note"] = "total = equity book (realised + unrealised) + options (realised + net-if-closed-now unrealised)"
+        return st
+
     @app.get("/api/status")
     def status():
-        return system.status()
+        return with_total(system.status())
+
+    @app.get("/api/pnl")
+    def pnl_summary():
+        st = with_total(system.status())
+        return {"total_today": st["total_today_pnl"], "total_unrealised": st["total_unrealised"], "equity_today": st["today_pnl"],
+                "equity_week": st["week_pnl"], "options": st["options"], "note": st["pnl_note"]}
 
     # ------------------------------------------------------------------ config / mode / kill
     @app.get("/api/config")
@@ -909,9 +957,15 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
         return system.perf_agent.report(mode or system.modes.mode, period)
 
     @app.get("/api/equity")
-    def equity(limit: int = Query(500, le=5000)):
+    def equity(limit: int = Query(500, le=5000), mode: Optional[str] = None):
+        """Equity curve of the CURRENT mode. Every restart boots RESEARCH and writes a capital-only snapshot there; mixing those
+        rows in drew fake spikes on the PAPER curve. Pass mode=ALL for everything."""
+        want = (mode or system.modes.mode).upper()
         with system.db.session() as s:
-            rows = s.scalars(select(EquityRow).order_by(EquityRow.id.desc()).limit(limit)).all()
+            q = select(EquityRow).order_by(EquityRow.id.desc()).limit(limit)
+            if want != "ALL":
+                q = select(EquityRow).where(EquityRow.mode == want).order_by(EquityRow.id.desc()).limit(limit)
+            rows = s.scalars(q).all()
         rows = list(reversed(rows))                                   # oldest first
         # A capital change (e.g. Rs 50k -> Rs 2L) is not performance. Where equity jumps by >50% between two snapshots, shift the older
         # points by the jump so the curve shows trading P&L only; the unshifted value stays in raw_equity.
@@ -1167,7 +1221,7 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
                 now = time.monotonic()
                 if now - last_full >= 1.0:
                     last_full = now
-                    frame = {"ts": datetime.now(IST).isoformat(), "status": await asyncio.to_thread(system.status),
+                    frame = {"ts": datetime.now(IST).isoformat(), "status": await asyncio.to_thread(lambda: with_total(system.status())),
                              "positions": [_with_live_price(p.to_dict()) for p in system.pm.positions.values()],
                              "prices": board["prices"], "prices_at": board["at"],
                              "indices": board["indices"], "feed": board.get("live"),

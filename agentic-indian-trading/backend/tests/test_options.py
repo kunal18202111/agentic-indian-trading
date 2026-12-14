@@ -207,3 +207,32 @@ def test_real_chain_failure_falls_back_to_model():
     o.real_chain = Dead([], 0)
     ch = o.chain("NIFTY", datetime(2026, 12, 11, 11, 30, tzinfo=IST))
     assert ch["source"] == "model" and "rejected the token" in ch["real_error"] and "open interest" in ch["unavailable"]
+
+
+def test_open_pnl_is_net_if_closed_now_and_matches_the_closed_trade():
+    """One definition everywhere: the number shown on an open position is exactly what the closed trade books if closed at that instant."""
+    o = _book()
+    now = datetime(2026, 12, 11, 11, 30, tzinfo=IST)
+    assert o.manual_entry("NIFTY", "PE", None, "t", now, side="SELL")["ok"]
+    o.spot_fn = lambda n: 25690.0
+    snap = o.snapshot(now)
+    shown = snap["positions"][0]["unrealised"]
+    assert snap["totals"]["unrealised"] == shown and snap["totals"]["today"] == shown          # nothing closed yet
+    assert snap["positions"][0]["mark_pnl"] != shown                                              # mid-price, pre-charge mark is a different (labelled) number
+    o.close_one("NIFTY", now)
+    booked = o.state["trades"][-1]["net_pnl"]
+    assert abs(booked - shown) < 0.02, (booked, shown)
+    t = o.totals(now)
+    assert t["realised_today"] == booked and t["unrealised"] == 0 and t["today"] == booked
+
+
+def test_totals_combine_positions_strategies_and_realised():
+    o = _book()
+    now = datetime(2026, 12, 11, 11, 30, tzinfo=IST)
+    o.manual_entry("NIFTY", "CE", None, "t", now)
+    o.strategy_place("NIFTY", [{"kind": "PE", "side": "SELL", "strike": 25550, "lots": 1}, {"kind": "PE", "side": "BUY", "strike": 25400, "lots": 1}], "t", now, "bull_put_spread")
+    s = o.snapshot(now)
+    t = s["totals"]
+    assert t["open_positions"] == 1 and t["open_strategies"] == 1
+    assert abs(t["unrealised"] - (s["positions"][0]["unrealised"] + s["packages"][0]["unrealised"])) < 0.01
+    assert abs(t["today"] - t["unrealised"]) < 0.01 or t["realised_today"] == 0

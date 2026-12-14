@@ -15,9 +15,11 @@ export default function Overview() {
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Total capital" value={inr(st?.capital)} sub={`equity ${inr(st?.equity)}`} />
         <Stat label="Available cash" value={inr(st?.cash)} />
-        <Stat label="Invested" value={inr(st?.invested)} sub={`${st?.open_positions ?? 0} open position(s)`} />
-        <Stat label="Today's P&L" value={inr(st?.today_pnl, 2)} cls={tone(st?.today_pnl)} sub={`week ${inr(st?.week_pnl, 2)}`} />
-        <Stat label="Overall net P&L" value={inr(o?.net_pnl, 2)} cls={tone(o?.net_pnl)} sub={`charges ${inr(o?.charges, 2)}`} />
+        <Stat label="Invested (stocks)" value={inr(st?.invested)} sub={`${st?.open_positions ?? 0} stock position(s) · options margin ${inr(st?.options?.margin_used, 0)}`} />
+        <Stat label="TOTAL P&L today (all books)" value={inr(st?.total_today_pnl, 2)} cls={tone(st?.total_today_pnl)} sub={`equity ${inr(st?.today_pnl, 0)} + options ${inr(st?.options?.today, 0)} (realised + open, net if closed now)`} />
+        <Stat label="Equity book today" value={inr(st?.today_pnl, 2)} cls={tone(st?.today_pnl)} sub={`week ${inr(st?.week_pnl, 2)} · stocks only`} />
+        <Stat label="Options book today" value={inr(st?.options?.today, 2)} cls={tone(st?.options?.today)} sub={`realised ${inr(st?.options?.realised_today, 0)} · open ${inr(st?.options?.unrealised, 0)} · ${st?.options?.open_positions ?? 0} position(s), ${st?.options?.open_strategies ?? 0} strategy`} />
+        <Stat label="Equity net P&L (all time)" value={inr(o?.net_pnl, 2)} cls={tone(o?.net_pnl)} sub={`charges ${inr(o?.charges, 2)} · stocks only; options all-time ${inr(st?.options?.realised_all, 0)}`} />
         <Stat label="Win rate" value={o ? `${o.win_rate}%` : "-"} sub={`${o?.trades ?? 0} trades, PF ${o?.profit_factor ?? "-"}`} />
         <Stat label="Max drawdown" value={inr(o?.max_drawdown, 0)} />
         <Stat label="Expectancy / trade" value={inr(o?.expectancy, 2)} cls={tone(o?.expectancy)} />

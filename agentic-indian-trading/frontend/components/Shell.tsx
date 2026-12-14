@@ -70,7 +70,9 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           {age !== null && <Badge color={age > 60 ? "amber" : "slate"}>prices {age}s ago{age > 60 ? " (stale)" : ""}</Badge>}
           {lag !== null && <Badge color={lag > 5 ? "amber" : "green"}>tick lag {lag.toFixed(1)}s</Badge>}
           <span className={`text-xs ${connected ? "text-up" : "text-down"}`}>● {connected ? "live" : "disconnected"}</span>
-          {st && <span className="ml-auto text-sm tabular-nums">P&L today <b className={st.today_pnl >= 0 ? "text-up" : "text-down"}>₹{st.today_pnl}</b></span>}
+          {st && <span className="ml-auto text-sm tabular-nums" title={st.pnl_note ?? ""}>
+            Total P&L today <b className={(st.total_today_pnl ?? st.today_pnl) >= 0 ? "text-up" : "text-down"}>₹{Number(st.total_today_pnl ?? st.today_pnl).toLocaleString("en-IN", { maximumFractionDigits: 0 })}</b>
+            <span className="ml-2 text-xs text-slate-500">equity {Number(st.today_pnl).toLocaleString("en-IN", { maximumFractionDigits: 0 })} · options {Number(st.options?.today ?? 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })}</span></span>}
           <button onClick={stop} className="btn-danger">EMERGENCY STOP</button>
         </header>
         {msg && <div className="border-b border-line bg-red-950/40 px-5 py-1 text-xs text-red-300">{msg}</div>}

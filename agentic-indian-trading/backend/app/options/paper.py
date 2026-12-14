@@ -100,7 +100,7 @@ def direction(df5: pd.DataFrame) -> Dict[str, Any]:
     lines.append(f"5m: {'breaking down through' if brk else 'NOT breaking'} the prior 30-min low {low:.2f}")
     if not fails and brk:
         return {"dir": "DOWN", "lines": lines}
-    return {"dir": None, "lines": up["lines"][:2] + [f"no consistent direction: bullish fails = {'; '.join(up['fails'])[:140]}"]}
+    return {"dir": None, "lines": up["lines"][:2] + [f"no consistent direction: bullish fails = {'; '.join(up['fails'])}"]}
 
 
 @dataclass
@@ -236,6 +236,31 @@ class OptionsPaper:
             else:
                 keep.append(asdict(p))
         self.state["positions"] = keep
+
+    def monitor(self, now: datetime) -> None:
+        """Fast path (every ~2 s): stop / target / square-off for open positions and strategies. No scanning, no new entries."""
+        if not self.state["positions"] and not self.state.setdefault("packages", []):
+            return
+        with _lock:
+            before = (len(self.state["positions"]), len(self.state["packages"]))
+            self._manage(now)
+            if before != (len(self.state["positions"]), len(self.state["packages"])):
+                self._save()
+
+    def totals(self, now: Optional[datetime] = None, pos: Optional[List[Dict[str, Any]]] = None, pk: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+        """One consistent P&L view of the whole options book (positions + strategies), same definition as the per-position numbers:
+        realised = closed trades net of all charges; unrealised = net if everything were closed right now."""
+        now = now or datetime.now(IST)
+        today = now.date().isoformat()
+        tr = self.state["trades"]
+        real_today = sum(x["net_pnl"] for x in tr if str(x.get("exit_ts", ""))[:10] == today)
+        pos = pos if pos is not None else self._live_positions(now); pk = pk if pk is not None else self._live_packages(now)
+        un_pos = sum(p.get("unrealised", 0.0) for p in pos); un_pk = sum(p.get("unrealised", 0.0) for p in pk)
+        return {"realised_today": round(real_today, 2), "realised_all": round(sum(x["net_pnl"] for x in tr), 2),
+                "unrealised_positions": round(un_pos, 2), "unrealised_strategies": round(un_pk, 2),
+                "unrealised": round(un_pos + un_pk, 2), "today": round(real_today + un_pos + un_pk, 2),
+                "open_positions": len(pos), "open_strategies": len(pk), "margin_used": round(self.open_margin(), 0), "trades_today": self.state["day"]["trades"],
+                "closed_today": sum(1 for x in tr if str(x.get("exit_ts", ""))[:10] == today)}
 
     def flatten(self, now: datetime, why: str = "owner close (chat)") -> int:
         """Close every open paper option position (and strategy package) at the current model prices."""
@@ -616,8 +641,8 @@ class OptionsPaper:
         return False
 
     # ---- dashboard payload
-    def _live_packages(self) -> List[Dict[str, Any]]:
-        out, now = [], datetime.now(IST)
+    def _live_packages(self, now: Optional[datetime] = None) -> List[Dict[str, Any]]:
+        out, now = [], now or datetime.now(IST)
         for pkg in self.state.setdefault("packages", []):
             q = dict(pkg)
             try:
@@ -627,9 +652,9 @@ class OptionsPaper:
             out.append(q)
         return out
 
-    def _live_positions(self) -> List[Dict[str, Any]]:
+    def _live_positions(self, now: Optional[datetime] = None) -> List[Dict[str, Any]]:
         """Open positions re-priced and re-analysed right now (greeks, break-even odds, scenarios move with spot, VIX and time)."""
-        out, now = [], datetime.now(IST)
+        out, now = [], now or datetime.now(IST)
         for pd_ in self.state["positions"]:
             q = {"side": "BUY", "margin": 0.0, **pd_}
             try:
@@ -638,8 +663,13 @@ class OptionsPaper:
                 mid = self.premium(p.index, p.kind, p.strike, exp, spot, now, vix)
                 exit_px = self.fill_for(p.index, p.kind, p.strike, exp, mid, "SELL" if p.side == "BUY" else "BUY")
                 qty = p.lot * p.lots
+                sg = 1 if p.side == "BUY" else -1
+                exit_ch = charges(exit_px, qty, "SELL" if p.side == "BUY" else "BUY")
                 q.update(last_premium=round(mid, 2), exit_price=exit_px, spot=round(spot, 2),
-                         unrealised=round((exit_px - p.entry_premium) * qty * (1 if p.side == "BUY" else -1) - p.entry_charges, 2),
+                         mark_pnl=round((mid - p.entry_premium) * qty * sg, 2),                 # at the mid price, before any charges
+                         exit_charges_est=round(exit_ch, 2),
+                         # THE number shown everywhere: what you would net if you closed right now (exit at bid/ask, entry + exit charges)
+                         unrealised=round((exit_px - p.entry_premium) * qty * sg - p.entry_charges - exit_ch, 2),
                          live_analysis=analytics.analyze(kind=p.kind, side=p.side, spot=spot, strike=p.strike, t=t_years(now, exp), iv=vix / 100 * sp["iv_mult"],
                                                          entry=p.entry_premium, lot=p.lot, lots=p.lots, stop=p.stop, target=p.target, margin_pct=self.cfg["margin_pct"]))
             except Exception as e:
@@ -647,11 +677,12 @@ class OptionsPaper:
             out.append(q)
         return out
 
-    def snapshot(self) -> Dict[str, Any]:
+    def snapshot(self, now: Optional[datetime] = None) -> Dict[str, Any]:
+        pos, pk = self._live_positions(now), self._live_packages(now)          # priced ONCE so every number in this payload agrees
         tr = self.state["trades"]
         net = sum(t["net_pnl"] for t in tr)
         w = [t for t in tr if t["net_pnl"] > 0]; l = [t for t in tr if t["net_pnl"] <= 0]
-        return {"model_priced": True, "watch": self.watch, "positions": self._live_positions(), "margin_used": round(self.open_margin(), 0), "packages": self._live_packages(), "trades": tr[-30:], "log": self.log[:20],
+        return {"model_priced": True, "watch": self.watch, "positions": pos, "margin_used": round(self.open_margin(), 0), "packages": pk, "totals": self.totals(now, pos=pos, pk=pk), "trades": tr[-30:], "log": self.log[:20],
                 "day": self.state["day"], "config": self.cfg,
                 "stats": {"trades": len(tr), "net_pnl": round(net, 2), "win_rate": round(len(w) / len(tr) * 100, 1) if tr else 0,
                           "profit_factor": round(sum(t["net_pnl"] for t in w) / -sum(t["net_pnl"] for t in l), 2) if l and sum(t["net_pnl"] for t in l) < 0 else None},
