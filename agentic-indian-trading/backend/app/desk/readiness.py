@@ -130,10 +130,11 @@ def evaluate(*, direction: str, instrument: str, index: str, now: datetime, desk
     lv = desk.get("levels") or {}
     if want and atr:
         cands = [lv.get("s1"), lv.get("day_low"), lv.get("or_low"), lv.get("prev_low")] if direction == "DOWN" else [lv.get("r1"), lv.get("day_high"), lv.get("or_high"), lv.get("prev_high")]
-        gaps = [abs(px - c) for c in cands if c and ((direction == "DOWN" and c < px) or (direction == "UP" and c > px))]
+        gaps = [abs(px - c) for c in cands if c and ((direction == "DOWN" and c <= px) or (direction == "UP" and c >= px))]
         room = min(gaps) if gaps else None
         if room is not None and room < 0.5 * atr:
-            ch.append(_c("Room to run", WARN, f"the next opposing level is only {room:.0f} points away (15m ATR {atr:.0f})"))
+            where = "price is sitting right at" if room < 5 else f"only {room:.0f} points to"
+            ch.append(_c("Room to run", WARN, f"{where} the next {'support' if direction == 'DOWN' else 'resistance'} (less than half the 15m ATR of {atr:.0f} points), so little room before the move may stall"))
         else:
             ch.append(_c("Room to run", PASS, "no opposing level within half an ATR" if room is None else f"nearest opposing level {room:.0f} points away"))
     # 9 global backdrop

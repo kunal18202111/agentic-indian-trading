@@ -114,3 +114,13 @@ def test_gate_blocks_manual_and_strategy_entries_unless_forced(tmp_path, monkeyp
     assert r["ok"] and any("OWNER OVERRIDE" in l for l in o.log)
     verdict["v"] = "GO"
     assert o.manual_entry("BANKNIFTY", "CE", None, "t", t, side="BUY", lots=1)["ok"]
+
+
+def test_room_to_run_wording():
+    d = deep(("BEAR",) * 5); d["price"] = 25700.0                      # sitting on the day low
+    r = run(deep=d)
+    c = next(c for c in r["checks"] if c["check"] == "Room to run")
+    assert c["status"] == "WARN" and "right at the next support" in c["why"] and "only 0 points" not in c["why"]
+    d["price"] = 25720.0
+    c = next(c for c in run(deep=d)["checks"] if c["check"] == "Room to run")
+    assert "only 20 points to the next support" in c["why"]
