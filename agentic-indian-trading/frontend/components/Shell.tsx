@@ -5,6 +5,7 @@ import React, { useEffect, useState } from "react";
 import { LiveProvider, useLive } from "@/hooks/useLive";
 import { registerPinAsker, send, setPin } from "@/services/api";
 import { Badge, modeColor } from "./ui";
+import { ChatDock } from "./ChatDock";
 
 const NAV = [["/", "Overview"], ["/desk", "Trading Desk"], ["/market", "Live Market"], ["/research", "AI Research"], ["/ai", "AI Analyst & Paper Trial"], ["/radar", "Breakout Radar"], ["/rotation", "Rotation (monthly)"], ["/options", "Options (paper)"], ["/signals", "Signals"],
   ["/positions", "Positions"], ["/orders", "Orders"], ["/history", "Trade History"], ["/strategies", "Strategies"],
@@ -75,6 +76,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
         {msg && <div className="border-b border-line bg-red-950/40 px-5 py-1 text-xs text-red-300">{msg}</div>}
         <div className="p-5">{children}</div>
         <PinModal />
+        <ChatDock />
       </main>
     </div>
   );
