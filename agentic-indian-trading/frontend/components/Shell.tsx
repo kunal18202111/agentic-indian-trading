@@ -2,15 +2,19 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import React, { useEffect, useState } from "react";
-import { useLive } from "@/hooks/useLive";
+import { LiveProvider, useLive } from "@/hooks/useLive";
 import { send } from "@/services/api";
 import { Badge, modeColor } from "./ui";
 
-const NAV = [["/", "Overview"], ["/desk", "Trading Desk"], ["/market", "Live Market"], ["/research", "AI Research"], ["/radar", "Breakout Radar"], ["/rotation", "Rotation (monthly)"], ["/options", "Options (paper)"], ["/signals", "Signals"],
+const NAV = [["/", "Overview"], ["/desk", "Trading Desk"], ["/market", "Live Market"], ["/research", "AI Research"], ["/ai", "AI Analyst & Paper Trial"], ["/radar", "Breakout Radar"], ["/rotation", "Rotation (monthly)"], ["/options", "Options (paper)"], ["/signals", "Signals"],
   ["/positions", "Positions"], ["/orders", "Orders"], ["/history", "Trade History"], ["/strategies", "Strategies"],
   ["/agents", "Agents"], ["/risk", "Risk"], ["/broker", "Broker & Live Gate"], ["/settings", "Settings"]];
 
 export function Shell({ children }: { children: React.ReactNode }) {
+  return <LiveProvider><ShellInner>{children}</ShellInner></LiveProvider>;
+}
+
+function ShellInner({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const { live, connected } = useLive();
   const [msg, setMsg] = useState("");
@@ -18,6 +22,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   const age = live?.prices_at ? Math.max(0, Math.round((now - new Date(live.prices_at).getTime()) / 1000)) : null;
   const st = live?.status;
+  // newest exchange trade time among indices/prices vs now = how far behind the exchange the screen is (free feeds are ~1-3 s)
+  const ts = [...Object.values(live?.indices ?? {}), ...Object.values(live?.prices ?? {})].map((q: any) => Date.parse(q?.as_of ?? q?.ts ?? "")).filter((t) => t > 0);
+  const lag = ts.length && connected ? Math.max(0, (now - Math.max(...ts)) / 1000) : null;
   const stop = async () => {
     if (!confirm("EMERGENCY STOP: block all new orders and cancel pending orders. Also close open positions?\n\nOK = stop AND flatten positions. Cancel = stop only.")) {
       try { setMsg(JSON.stringify(await send("/api/kill", "POST", { flatten: false }, false))); } catch (e: any) { setMsg(e.message); }
@@ -37,8 +44,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <Badge color={modeColor(st?.mode)}>{st?.mode ?? "…"}</Badge>
           {st?.kill_switch && <Badge color="red">KILL SWITCH ON</Badge>}
           {st?.halted && <Badge color="amber">HALTED</Badge>}
-          <Badge color={st?.simulated_data ? "amber" : "slate"}>data: {st?.data_source ?? "?"}{st?.simulated_data ? " (SIMULATED)" : st?.data_source === "none" ? " (NO FEED: set ANGEL_* in .env)" : ""}</Badge>
+          <Badge color={st?.simulated_data ? "amber" : "slate"}>data: {st?.data_source ?? "?"}{st?.simulated_data ? " (SIMULATED)" : st?.data_source === "none" ? " (NO FEED: set LIVE_DATA_PROVIDER=yahoo in .env for free paper data)" : ""}</Badge>
+          {live?.stream && <Badge color={live.stream.healthy ? "green" : live.stream.enabled ? "amber" : "slate"}>
+            {live.stream.healthy ? `real-time stream · ${live.stream.subscribed} symbols` : live.stream.enabled ? `stream ${live.stream.connected ? "silent" : "reconnecting"}${live.stream.error ? ": " + String(live.stream.error).slice(0, 40) : ""}` : "stream off (REST polling)"}</Badge>}
           {age !== null && <Badge color={age > 60 ? "amber" : "slate"}>prices {age}s ago{age > 60 ? " (stale)" : ""}</Badge>}
+          {lag !== null && <Badge color={lag > 5 ? "amber" : "green"}>tick lag {lag.toFixed(1)}s</Badge>}
           <span className={`text-xs ${connected ? "text-up" : "text-down"}`}>● {connected ? "live" : "disconnected"}</span>
           {st && <span className="ml-auto text-sm tabular-nums">P&L today <b className={st.today_pnl >= 0 ? "text-up" : "text-down"}>₹{st.today_pnl}</b></span>}
           <button onClick={stop} className="btn-danger">EMERGENCY STOP</button>

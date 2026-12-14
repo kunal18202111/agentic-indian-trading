@@ -69,7 +69,12 @@ def build_graph(sys):                 # sys: TradingSystem (agents + services)
 
     def risk(st: CycleState):
         state = sys.pm.state(st["now"])
-        reviewed = sys.risk_agent.review(st["decisions"], st["quotes"], state, cfg(), st["now"], sys.kill.engaged,
+        # re-read quotes right before risk: the AI review can take tens of seconds, and the RiskEngine must judge staleness and the
+        # ">0.5% away from the signal price" rule on the price as it is NOW, not as it was before the review
+        live_syms = [d["symbol"] for d in st["decisions"] if d["action"] in ("BUY", "SELL")]
+        fresh = sys.quotes(live_syms) if live_syms else {}
+        quotes = {**st.get("quotes", {}), **fresh}
+        reviewed = sys.risk_agent.review(st["decisions"], quotes, state, cfg(), st["now"], sys.kill.engaged,
                                          live=st["mode"] == "LIVE_AUTONOMOUS")
         if any(rd.halt for _, _, rd in reviewed):
             if not sys.pm.day_halted:

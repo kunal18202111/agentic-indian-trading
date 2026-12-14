@@ -143,3 +143,25 @@ class StrategyStateRow(Base):
     validated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     approved: Mapped[bool] = mapped_column(Boolean, default=False)
     approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class LLMReviewRow(Base):
+    """One AI-analyst review of a rules-generated proposal: full input, verdict and whether it changed anything."""
+    __tablename__ = "llm_reviews"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    mode: Mapped[str] = mapped_column(String(20))              # trading mode (PAPER / LIVE_*)
+    llm_mode: Mapped[str] = mapped_column(String(10))          # shadow / gate
+    symbol: Mapped[str] = mapped_column(String(32), index=True)
+    strategy: Mapped[str] = mapped_column(String(32))
+    side: Mapped[str] = mapped_column(String(6), default="LONG")
+    entry: Mapped[float] = mapped_column(Float)
+    ok: Mapped[bool] = mapped_column(Boolean)
+    verdict: Mapped[str] = mapped_column(String(10))           # APPROVE / REDUCE / REJECT / NONE
+    confidence: Mapped[float] = mapped_column(Float, default=0.0)
+    size_multiplier: Mapped[float] = mapped_column(Float, default=1.0)
+    effect: Mapped[str] = mapped_column(String(16))            # none (shadow) / vetoed / reduced / passed / fail_rules / fail_block
+    model: Mapped[str] = mapped_column(String(64), default="")
+    latency_ms: Mapped[int] = mapped_column(Integer, default=0)
+    review: Mapped[Any] = mapped_column(JSON)                  # reasons, flags, summary, error
+    context: Mapped[Any] = mapped_column(JSON)                 # exactly what the model saw

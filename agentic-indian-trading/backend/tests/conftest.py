@@ -7,6 +7,15 @@ import pytest
 IST = "Asia/Kolkata"
 
 
+@pytest.fixture(autouse=True)
+def _hermetic_env(monkeypatch):
+    """Tests must never reach a real LLM server or market-data feed just because the developer's .env enables them."""
+    monkeypatch.setenv("LLM_PROVIDER", "none")
+    monkeypatch.setenv("LIVE_DATA_PROVIDER", "auto")
+    for k in ("UPSTOX_ACCESS_TOKEN", "GROWW_API_KEY", "ANGEL_API_KEY"):
+        monkeypatch.setenv(k, "")
+
+
 def make_day(date="2026-12-01", n=75, start=1000.0, drift=0.0, vol=0.001, seed=1, base_vol=100_000):
     """Synthetic 5-minute session for TESTS ONLY (never used in trading paths)."""
     rng = np.random.default_rng(seed)

@@ -6,6 +6,8 @@ risk-checks trades, simulates them (paper) and, only after a hard gate, can plac
 **It always boots in RESEARCH mode. Live autonomous trading is disabled until you complete every item in the live gate.**
 Nothing here guarantees profit. See "Current validation status" below before trusting any signal with money.
 
+> Latest audit and upgrade (real-time Upstox feed, local AI analyst, paper-trial report): see `docs/AUDIT_AND_UPGRADE_2026-12-12.md`.
+
 ## Architecture
 ```
 Market Intelligence ─┐

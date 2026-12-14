@@ -69,6 +69,37 @@ class KillReq(BaseModel):
     flatten: bool = False
 
 
+def json_safe(o: Any) -> Any:
+    """NaN/inf are not valid JSON and used to crash endpoints with HTTP 500 ("Out of range float values are not JSON compliant").
+    Replace them with null, recursively."""
+    import math
+    if isinstance(o, float):
+        return o if math.isfinite(o) else None
+    if isinstance(o, dict):
+        return {k: json_safe(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [json_safe(v) for v in o]
+    try:
+        import numpy as _np
+        if isinstance(o, _np.floating):
+            f = float(o)
+            return f if math.isfinite(f) else None
+        if isinstance(o, _np.integer):
+            return int(o)
+    except Exception:
+        pass
+    return o
+
+
+from fastapi.responses import JSONResponse as _JSONResponse
+
+
+class SafeJSONResponse(_JSONResponse):
+    def render(self, content: Any) -> bytes:
+        from fastapi.encoders import jsonable_encoder
+        return super().render(json_safe(jsonable_encoder(json_safe(content))))
+
+
 def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settings] = None, run_background: bool = True,
                notifier: Optional[Notifier] = None) -> FastAPI:
     settings = settings or get_settings()
@@ -117,7 +148,9 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
                                   "dir": (0 if "ltp" not in old else (1 if sn.last > old["ltp"] else -1 if sn.last < old["ltp"] else old.get("dir", 0)))}
         if snaps or stocks:
             board["at"] = datetime.now(IST).isoformat()
-        board["live"] = {"source": feed_name if snaps else "none", "ok": bool(snaps), "error": glive.last_error}
+        srcs = {sn.source for sn in list(snaps.values()) + list(stocks.values())}
+        board["live"] = {"source": ("upstox-stream" if "upstox-stream" in srcs else feed_name) if snaps else "none", "ok": bool(snaps),
+                         "error": glive.last_error, "stream": glive.stream_status() if hasattr(glive, "stream_status") else None}
         if snaps and _t.monotonic() - regime_at["t"] > 60:          # live regime (same classifier as the backtests), display only
             regime_at["t"] = _t.monotonic()
             try:
@@ -158,7 +191,8 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
                 await asyncio.to_thread(refresh_board)
             except Exception:
                 log.exception("price board refresh failed")
-            await asyncio.sleep(LIVE_SECS if glive.recently_ok else PRICE_SECS)
+            streaming = getattr(glive, "stream", None) is not None and glive.stream.healthy()
+            await asyncio.sleep(0.3 if streaming else LIVE_SECS if glive.recently_ok else PRICE_SECS)
 
     # ---- PAPER-ONLY index options (model-priced; never places a real order)
     from ..options.paper import OptionsPaper, SPECS as OPT_SPECS
@@ -355,7 +389,7 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
                 t_.cancel()
         await runner.stop()
 
-    app = FastAPI(title="Agentic Indian Trading", version="1.0", lifespan=lifespan)
+    app = FastAPI(title="Agentic Indian Trading", version="1.1", lifespan=lifespan, default_response_class=SafeJSONResponse)
     app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings.cors_origins.split(",")],
                        allow_methods=["*"], allow_headers=["*"])
     app.state.system, app.state.runner = system, runner
@@ -909,6 +943,43 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
         store.clear()
         return {"connected": False}
 
+    # ------------------------------------------------------------------ AI analyst + paper trial
+    @app.get("/api/ai")
+    def ai_status(limit: int = Query(50, le=500)):
+        from ..database.models import LLMReviewRow
+        cfg = system.cfg.config
+        with system.db.session() as s:
+            rows = s.scalars(select(LLMReviewRow).order_by(LLMReviewRow.id.desc()).limit(limit)).all()
+            recent = [{"ts": r.ts.isoformat(), "mode": r.mode, "llm_mode": r.llm_mode, "symbol": r.symbol, "strategy": r.strategy,
+                       "side": r.side, "entry": r.entry, "ok": r.ok, "verdict": r.verdict, "confidence": r.confidence,
+                       "size_multiplier": r.size_multiplier, "effect": r.effect, "model": r.model, "latency_ms": r.latency_ms,
+                       "review": r.review} for r in rows]
+        return {"provider": settings.llm_provider, "model": system.analyst.model_name, "base_url": settings.llm_base_url,
+                "reasoning_effort": settings.llm_reasoning_effort, "timeout_s": settings.llm_timeout_s,
+                "llm_mode": cfg.llm_mode, "min_confidence": cfg.llm_min_confidence, "fail_mode": cfg.llm_fail_mode,
+                "max_reviews_per_cycle": cfg.llm_max_reviews, "cycle_budget_s": cfg.llm_cycle_budget_s,
+                "analyst": system.analyst.info(), "recent": recent}
+
+    @app.post("/api/ai/test", dependencies=[Depends(owner)])
+    def ai_test():
+        """Sends one synthetic proposal to the model so you can check it is installed, how long it takes and what it answers.
+        The result is NOT stored and has no effect on trading."""
+        ctx = {"time_ist": datetime.now(IST).strftime("%Y-%m-%d %H:%M"), "TEST": "synthetic example, not a real trade",
+               "proposal": {"symbol": "TESTSTOCK", "side": "LONG", "strategy": "orb", "entry": 1000.0, "stop": 992.0, "target": 1016.0,
+                            "reward_risk": 2.0, "stop_distance_pct": 0.8, "rule_reasons": ["broke the 15-minute opening range high"], "rule_score_0_100": 58},
+               "technicals_5m": {"trend": "UP", "rsi": 71.5, "adx": 18.0, "vwap": 996.0, "rvol": 0.9, "resistance": [1004.0]},
+               "market": {"regime": "SIDEWAYS", "nifty_change_pct": -0.4, "breadth_advancing_pct": 38},
+               "news": {"available": True, "risk": "NONE", "headlines": []},
+               "strategy_track_record": {"backtest": "REJECTED: profit factor 0.38 over 42 trades"}}
+        rv = system.analyst.review(ctx)
+        return {"model": system.analyst.model_name, "review": rv.public(),
+                "thinking_preview": (getattr(system.analyst.llm, "last_thinking", "") or "")[:1500]}
+
+    @app.get("/api/paper-trial")
+    def paper_trial():
+        from ..compliance.paper_trial import report
+        return report(system.db, system.cfg.config, system.golive)
+
     @app.get("/api/notifications")
     def notifications():
         return list(notifier.recent)
@@ -924,17 +995,31 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
 
     @app.websocket("/ws")
     async def ws(sock: WebSocket):
+        """Full snapshot every second; between those, a light price frame every 250 ms whenever a tick changed anything.
+        The client merges frames, so the board moves with the market instead of once a second."""
         await sock.accept()
+        last_full, last_sig = 0.0, None
         try:
             while True:
-                await sock.send_json({"ts": datetime.now(IST).isoformat(), "status": await asyncio.to_thread(system.status),
-                                      "positions": [_with_live_price(p.to_dict()) for p in system.pm.positions.values()],
-                                      "prices": board["prices"], "prices_at": board["at"],
-                                      "indices": board["indices"], "feed": board.get("live"),
-                                      "last_cycle": system.last_cycle,
-                                      "agents": [{"name": a.name, "status": a.status, "task": a.task} for a in system.agents],
-                                      "notifications": list(notifier.recent)[:5]})
-                await asyncio.sleep(1)
+                now = time.monotonic()
+                if now - last_full >= 1.0:
+                    last_full = now
+                    frame = {"ts": datetime.now(IST).isoformat(), "status": await asyncio.to_thread(system.status),
+                             "positions": [_with_live_price(p.to_dict()) for p in system.pm.positions.values()],
+                             "prices": board["prices"], "prices_at": board["at"],
+                             "indices": board["indices"], "feed": board.get("live"),
+                             "last_cycle": system.last_cycle,
+                             "agents": [{"name": a.name, "status": a.status, "task": a.task} for a in system.agents],
+                             "stream": (glive.stream_status() if hasattr(glive, "stream_status") else None),
+                             "notifications": list(notifier.recent)[:5]}
+                    last_sig = board["at"]
+                    await sock.send_json(json_safe(frame))
+                elif board["at"] != last_sig:
+                    last_sig = board["at"]
+                    await sock.send_json(json_safe({"ts": datetime.now(IST).isoformat(), "prices": board["prices"], "prices_at": board["at"],
+                                                    "indices": board["indices"], "feed": board.get("live"),
+                                                    "positions": [_with_live_price(p.to_dict()) for p in system.pm.positions.values()]}))
+                await asyncio.sleep(0.25)
         except (WebSocketDisconnect, RuntimeError):
             return
 

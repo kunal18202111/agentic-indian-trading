@@ -2,7 +2,7 @@
 below is met; demotion is automatic and immediate. Nothing in this module (or any agent) raises a limit by itself. A stage is never skipped,
 and LIVE with no recorded stage is 1 share (RiskEngine default).
 
-PAPER -> 1SHARE : >= 56 calendar days AND >= 40 trading days of paper trades, >= 50 trades, lower 95% CI of net expectancy (R) > 0,
+PAPER -> 1SHARE : >= paper_min_days trading days (default 25, about 35 calendar days) of paper trades, >= paper_min_trades (min 30), lower 95% CI of net expectancy (R) > 0,
                   and >= 20 measured fills whose adverse slippage is <= 1.25x the model.
 1SHARE -> SMALL : >= 15 live trading days and >= 20 live trades at 1 share, measured slippage <= 1.25x model (>= 20 fills),
                   live net P&L not worse than -1% of capital, and no incident since the stage began.
@@ -31,6 +31,8 @@ STAGES = ("PAPER", "LIVE_1SHARE", "LIVE_SMALL")
 PHRASE = {"LIVE_1SHARE": "PROMOTE TO LIVE 1 SHARE", "LIVE_SMALL": "PROMOTE TO LIVE SMALL"}
 LIVE_MODES = ("LIVE_MONITORING", "LIVE_AUTONOMOUS")
 KEY = "golive"
+PAPER_DAYS_FLOOR = 20        # hard minimum trading days of paper evidence, whatever the stored config says
+PAPER_TRADES_FLOOR = 30      # hard minimum paper trades (below this the expectancy CI is meaningless)
 
 
 def trade_r(t) -> float:
@@ -86,8 +88,12 @@ class GoLive:
         rows = self._trades(["PAPER"]); out: List[Check] = []
         days = {r.exit_ts.astimezone(IST).date() for r in rows}
         span = (max(days) - min(days)).days + 1 if days else 0
-        out.append(Check("paper_span", span >= 56 and len(days) >= 40, f"{span} calendar days, {len(days)} trading days (need 56 / 40)"))
-        out.append(Check("paper_trades", len(rows) >= 50, f"{len(rows)} trades (need 50)"))
+        cfg = self.get_cfg()
+        need_days, need_trades = max(cfg.paper_min_days, PAPER_DAYS_FLOOR), max(cfg.paper_min_trades, PAPER_TRADES_FLOOR)   # config can raise, never lower
+        need_span = int(need_days * 7 / 5)                                                 # trading days -> calendar days
+        out.append(Check("paper_span", span >= need_span and len(days) >= need_days,
+                         f"{span} calendar days, {len(days)} trading days (need {need_span} / {need_days})"))
+        out.append(Check("paper_trades", len(rows) >= need_trades, f"{len(rows)} trades (need {need_trades})"))
         ci = expectancy_ci([trade_r(r) for r in rows]) if len(rows) >= 5 else None
         out.append(Check("paper_expectancy_ci_low>0", bool(ci and ci.lo > 0), f"mean {ci.mean_r:.3f}R, lower CI {ci.lo:.3f}R" if ci else "too few trades"))
         sl = self.slippage(["PAPER"])

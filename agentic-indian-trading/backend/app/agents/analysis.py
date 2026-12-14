@@ -89,9 +89,10 @@ class StrategyAgent(Agent):
 class DecisionAgent(Agent):
     name = "trading_decision"
 
-    def __init__(self, db: Database, llm: Optional[LLM] = None):
+    def __init__(self, db: Database, llm: Optional[LLM] = None, analyst=None):
         super().__init__(db)
         self.llm = llm or NullLLM()
+        self.analyst = analyst                     # LLMAnalyst: reviews the top proposals (shadow / gate); see agents/llm_analyst.py
         self.desk_gate = None                      # (direction) -> (ok, why); set by the app so the trading desk's plan can veto entries
         self.streak: Dict[str, int] = {}          # symbol -> consecutive 5-min cycles on the candidate list (observation time)
 
@@ -185,12 +186,80 @@ class DecisionAgent(Agent):
                             "stop_loss": g.stop, "target": g.target, "quantity": 0, "risk_reward": round(g.rr, 2),
                             "strategy": g.strategy, "confidence": conf, "reasoning": reasoning,
                             "timestamp": now.isoformat(), "_signal": g, "_sector": c.sector,
-                            "_turnover": c.avg_turnover_cr, "_news_risk": n.get("risk", "NONE")})
+                            "_turnover": c.avg_turnover_cr, "_news_risk": n.get("risk", "NONE"),
+                            "_cand": c, "_tech": t, "_news": n})
             out.sort(key=lambda d: (d["action"] not in ("BUY", "SELL"), -d["confidence"]))
             buys = [d for d in out if d["action"] in ("BUY", "SELL")]
+            if buys and self.analyst is not None and cfg.llm_mode != "off":
+                buys, vetoed = self._ai_review(buys[:3], ctx, cfg, now, mode)
+                if not buys:
+                    return vetoed[:3]
+                return buys[:3]
             return buys[:3] if buys else out[:3]
         return self.run_safely("rank trades", go, default=[self._no_trade("decision agent failed", now)],
                                summarize=lambda o: ", ".join(f"{d['symbol'] or '-'}:{d['action']}" + (f" ({d['reasoning'][:160]})" if d["action"] == "NO_TRADE" else "") for d in o))
+
+    def _ai_review(self, buys: List[dict], ctx: MarketContext, cfg: TradingConfig, now: datetime, mode: str):
+        """Local-LLM review of the top proposals. Shadow: record only. Gate: may veto or shrink, never add or enlarge.
+        Returns (kept proposals, NO_TRADE dicts for vetoed ones)."""
+        import time as _time
+        from .llm_analyst import build_context
+        from ..database.models import LLMReviewRow
+        gate = cfg.llm_mode == "gate"
+        t0, kept, vetoed = _time.monotonic(), [], []
+        for i, d in enumerate(buys):
+            g, c = d["_signal"], d["_cand"]
+            left = cfg.llm_cycle_budget_s - (_time.monotonic() - t0)
+            if i >= cfg.llm_max_reviews or left < 5:
+                over_limit = i >= cfg.llm_max_reviews
+                d["ai"] = {"verdict": "NOT_REVIEWED", "why": "review limit" if over_limit else "AI time budget used up"}
+                # gate mode: proposals beyond the review limit are lower-ranked and simply not taken; a time-out follows llm_fail_mode
+                if gate and (over_limit or cfg.llm_fail_mode == "block"):
+                    vetoed.append(self._no_trade(f"{g.symbol} ({g.strategy}): not reviewed by the AI analyst "
+                                                 f"({'review limit ' + str(cfg.llm_max_reviews) + ' per cycle' if over_limit else 'time budget used, llm_fail_mode=block'})", now, g))
+                else:
+                    kept.append(d)
+                continue
+            try:
+                mtf = confirm.mtf_report(c.df, g.side == "SHORT")
+            except Exception:
+                mtf = None
+            context = build_context(g, c, ctx, d.get("_tech", {}), d.get("_news", {}), mtf, self._validation(g.strategy), d["confidence"], now)
+            rv = self.analyst.review(context, timeout_s=min(left, getattr(self.analyst, "timeout_s", left)))
+            effect = "none"
+            if gate:
+                if not rv.ok:
+                    effect = "fail_block" if cfg.llm_fail_mode == "block" else "fail_rules"
+                elif rv.verdict == "REJECT":
+                    effect = "vetoed"
+                elif rv.confidence < cfg.llm_min_confidence:
+                    effect = "vetoed"
+                elif rv.verdict == "REDUCE":
+                    effect = "reduced"
+                else:
+                    effect = "passed"
+            d["ai"] = {**rv.public(), "effect": effect, "llm_mode": cfg.llm_mode}
+            tag = (f"AI {rv.verdict} ({rv.confidence:.0f}%): {rv.summary}" if rv.ok else f"AI review failed: {rv.error}")
+            d["reasoning"] = f"{d['reasoning']} || {tag}" + (" [shadow, no effect]" if not gate else "")
+            try:
+                with self.db.session() as s:
+                    s.add(LLMReviewRow(ts=now, mode=mode, llm_mode=cfg.llm_mode, symbol=g.symbol, strategy=g.strategy, side=g.side, entry=float(g.entry),
+                                       ok=rv.ok, verdict=rv.verdict, confidence=rv.confidence, size_multiplier=rv.size_multiplier, effect=effect,
+                                       model=rv.model, latency_ms=rv.latency_ms,
+                                       review={k: v for k, v in rv.public().items() if k not in ("model", "latency_ms")}, context=context))
+            except Exception:
+                pass
+            if effect in ("vetoed", "fail_block"):
+                why = (f"AI analyst veto: {rv.verdict} at {rv.confidence:.0f}% confidence (need {cfg.llm_min_confidence:.0f}%): "
+                       f"{'; '.join(rv.reasons_against[:2]) or rv.summary}") if rv.ok else f"AI review unavailable ({rv.error}) and llm_fail_mode=block"
+                nt = self._no_trade(f"{g.symbol} ({g.strategy}): {why}", now, g)
+                nt["ai"] = d["ai"]
+                vetoed.append(nt)
+                continue
+            if effect == "reduced":
+                d["_size_mult"] = rv.size_multiplier
+            kept.append(d)
+        return kept, vetoed
 
     @staticmethod
     def _no_trade(reason: str, now: datetime, g: Optional[RawSignal] = None) -> dict:
@@ -220,6 +289,13 @@ class RiskAgent(Agent):
                 prop = TradeProposal(d["_signal"], d["_sector"], d["_turnover"], quotes.get(d["symbol"]),
                                      d["confidence"], d["_news_risk"])
                 rd = self.engine.decide(prop, state, cfg, now, kill_engaged=kill, live=live)
+                mult = d.get("_size_mult")
+                if rd.approved and mult is not None and 0 < mult < 1:                 # AI analyst REDUCE (gate mode): shrink only
+                    new_qty = int(rd.qty * mult)
+                    if new_qty < 1:
+                        rd = RiskDecision(False, 0, [f"AI analyst reduced size x{mult} -> 0 shares"])
+                    else:
+                        rd = RiskDecision(True, new_qty, rd.reasons + [f"AI analyst reduced size x{mult}: {rd.qty} -> {new_qty}"])
                 d["quantity"] = rd.qty
                 with self.db.session() as s:
                     s.add(DecisionRow(symbol=d["symbol"], action=d["action"], strategy=d["strategy"],

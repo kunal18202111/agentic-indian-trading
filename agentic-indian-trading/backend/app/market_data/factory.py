@@ -1,11 +1,13 @@
-"""One place that builds the market-data provider for scripts and tests: Angel One feed if ANGEL_* is set, else NoData
-(which fails loudly). There is no delayed/unofficial fallback."""
+"""LIVE_DATA_PROVIDER=yahoo opts in to the free account-less Yahoo feed (paper/display only; never chosen by auto).
+One place that builds the market-data provider. Order for LIVE_DATA_PROVIDER=auto: Upstox (free; real-time WebSocket + REST) if
+UPSTOX_ACCESS_TOKEN is set, else Groww (needs its paid data plan, otherwise "Access forbidden"), else Angel One, else NoData (fails loudly).
+There is no delayed/unofficial fallback for trading decisions."""
 from __future__ import annotations
 
 from typing import Optional
 
 from ..config import Settings
-from .providers import AngelData, GrowwData, MarketData, NoData, UpstoxData
+from .providers import AngelData, GrowwData, MarketData, NoData, UpstoxData, YahooData
 
 
 def build_feed(s: Settings):
@@ -13,8 +15,14 @@ def build_feed(s: Settings):
     want = (s.live_data_provider or "auto").lower()
     if want in ("auto", "upstox") and s.upstox_access_token:          # free, read-only token: preferred for display/paper data when configured
         from .upstox_live import UpstoxLive
-        live = UpstoxLive(s.upstox_access_token, s.upstox_base_url)
+        from .upstox_stream import UpstoxStream
+        stream = UpstoxStream(s.upstox_access_token) if getattr(s, "upstox_stream_enabled", True) else None
+        live = UpstoxLive(s.upstox_access_token, s.upstox_base_url, stream=stream)   # WebSocket ticks first, REST as fallback
         return live, UpstoxData(live)
+    if want == "yahoo":                                                # explicit opt-in only: free, no account, ~2 s late, paper/display only
+        from .yahoo_live import YahooLive
+        live = YahooLive()
+        return live, YahooData(live)
     if want in ("auto", "groww") and s.groww_api_key:
         from ..brokers.groww.broker import login as groww_login
         from .groww_live import GrowwLive

@@ -51,3 +51,29 @@ export function Page({ title, children, sub }: { title: string; children: React.
     <div className="mt-4 space-y-4">{children}</div></div>);
 }
 export const modeColor = (m: string) => (m === "LIVE_AUTONOMOUS" ? "red" : m === "LIVE_MONITORING" ? "amber" : m === "PAPER" ? "blue" : "slate") as any;
+
+/** A number that flashes green/red for ~600 ms whenever it ticks up/down. */
+export function Flash({ value, children, className = "" }: { value: number | null | undefined; children: React.ReactNode; className?: string }) {
+  const prev = React.useRef<number | null | undefined>(value);
+  const [dir, setDir] = React.useState<0 | 1 | -1>(0);
+  const [n, setN] = React.useState(0);
+  React.useEffect(() => {
+    if (value == null || prev.current == null || value === prev.current) { prev.current = value; return; }
+    setDir(value > prev.current ? 1 : -1); setN((k) => k + 1); prev.current = value;
+    const t = setTimeout(() => setDir(0), 600);
+    return () => clearTimeout(t);
+  }, [value]);
+  return <span key={dir ? n : "idle"} className={`${className} ${dir > 0 ? "flash-up" : dir < 0 ? "flash-down" : ""}`}>{children}</span>;
+}
+/** "3s", "2m", "1h" since an ISO time; amber when older than `warn` seconds. */
+export function Age({ iso, now, warn = 30 }: { iso?: string | null; now: number; warn?: number }) {
+  if (!iso) return <span className="text-slate-600">-</span>;
+  const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
+  const t = s < 90 ? `${s}s` : s < 5400 ? `${Math.round(s / 60)}m` : `${Math.round(s / 3600)}h`;
+  return <span className={s > warn ? "text-amber-400" : "text-slate-400"}>{t}</span>;
+}
+export function useNow(ms = 1000) {
+  const [n, setN] = React.useState(Date.now());
+  React.useEffect(() => { const t = setInterval(() => setN(Date.now()), ms); return () => clearInterval(t); }, [ms]);
+  return n;
+}

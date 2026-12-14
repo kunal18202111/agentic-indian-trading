@@ -170,6 +170,24 @@ class UpstoxData(MarketData):
         return self.live.quotes(list(symbols))
 
 
+class YahooData(MarketData):
+    """Free, account-less Yahoo feed (push WebSocket + REST). ~2 s behind the exchange, unofficial: PAPER and display only
+    (the live-order gate refuses to promote past PAPER while this is the data source)."""
+    source = "yahoo-live"
+
+    def __init__(self, live):
+        self.live = live
+
+    def candles(self, symbol, interval="5m", days=5):
+        return drop_forming_bar(self.live.candles("NSE", symbol, interval, days), interval)
+
+    def index_candles(self, name, interval="5m", days=5):
+        return drop_forming_bar(self.live.index_candles(name, interval, days), interval)
+
+    def quotes(self, symbols):
+        return self.live.quotes(list(symbols))
+
+
 class NoData(MarketData):
     """Used when no live feed is configured: fails loudly instead of quietly serving a delayed, unofficial feed."""
     source = "none"

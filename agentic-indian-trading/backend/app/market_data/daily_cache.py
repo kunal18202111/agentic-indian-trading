@@ -74,7 +74,7 @@ class DailyBarCache:
             self.stale.pop(name, None)
             return have, False
         import time as _t
-        if self._failed_at.get(name, 0) + self.retry_after_s > _t.monotonic():          # recently failed: do not hammer a rate-limited feed
+        if name in self._failed_at and self._failed_at[name] + self.retry_after_s > _t.monotonic():          # recently failed: do not hammer a rate-limited feed
             return have, have is not None
         gap = days if have is None else max(5, (need - have.index[-1].date()).days + 5)
         try:

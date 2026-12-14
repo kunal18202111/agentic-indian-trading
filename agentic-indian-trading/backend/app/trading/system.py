@@ -79,6 +79,7 @@ class TradingSystem:
         from ..compliance.golive import GoLive
         self.golive = GoLive(self.db, self.audit, lambda: self.cfg.config, settings.owner_pin)
         self.gate.golive = self.golive
+        self.gate.md = self.md
         self.modes = ModeController(self.gate, self.audit, settings.owner_pin, self.kill, lambda: self.live_broker)
         self.exec = ExecutionService(self.db, self.audit, self.kill, lambda: self.cfg.config, self.get_broker,
                                      lambda: self.modes.mode)
@@ -91,7 +92,10 @@ class TradingSystem:
         self.tech_agent = TechnicalAgent(self.db)
         self.news_agent = NewsAgent(self.db, news_fetcher) if news_fetcher else NewsAgent(self.db)
         self.strategy_agent = StrategyAgent(self.db, default_strategies())
-        self.decision_agent = DecisionAgent(self.db, llm)
+        from ..agents.llm_analyst import LLMAnalyst
+        model_name = settings.llm_oss_model if (settings.llm_provider or "").lower() == "openai_compat" else settings.llm_model
+        self.analyst = LLMAnalyst(llm, model_name, settings.llm_timeout_s)      # reviews proposals; cannot create/enlarge trades
+        self.decision_agent = DecisionAgent(self.db, llm, self.analyst)
         self.risk_agent = RiskAgent(self.db)
         self.exec_agent = ExecutionAgent(self.db, self.exec, self.pm)
         self.portfolio_agent = PortfolioAgent(self.db, self.pm)

@@ -107,12 +107,17 @@ class LiveGate:
         st = gl.stage() if gl is not None else "PAPER"
         return Check("golive_stage_promoted", st != "PAPER", f"stage {st}: live needs the owner-promoted LIVE_1SHARE stage (see /api/golive)")
 
+    def data_feed(self) -> Check:
+        src = str(getattr(getattr(self, "md", None), "source", "") or "")
+        ok = not src.startswith("yahoo")
+        return Check("official_data_feed", ok, f"data source {src or 'unknown'}" + ("" if ok else ": Yahoo is delayed/unofficial, paper and display only"))
+
     def evaluate(self, include_broker: bool = True) -> List[Check]:
         checks = [Check("kill_switch_clear", not self.kill.engaged, "kill switch not engaged")]
         checks += self.compliance.preflight()
         if include_broker:
             checks.append(self.broker_auth())
-        checks += [risk_self_test(), reconciliation_self_test(), self.paper_validation(), self.strategies_approved(), self.golive_stage()]
+        checks += [risk_self_test(), reconciliation_self_test(), self.paper_validation(), self.strategies_approved(), self.golive_stage(), self.data_feed()]
         return checks
 
     def report(self) -> dict:

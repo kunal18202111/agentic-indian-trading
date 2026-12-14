@@ -11,6 +11,22 @@ from typing import Callable, Optional
 log = logging.getLogger("llm")
 
 
+# JSON schema the AI analyst must answer in (Ollama enforces it with constrained decoding).
+REVIEW_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "verdict": {"type": "string", "enum": ["APPROVE", "REDUCE", "REJECT"]},
+        "confidence": {"type": "number"},
+        "size_multiplier": {"type": "number"},
+        "reasons_for": {"type": "array", "items": {"type": "string"}},
+        "reasons_against": {"type": "array", "items": {"type": "string"}},
+        "risk_flags": {"type": "array", "items": {"type": "string"}},
+        "summary": {"type": "string"},
+    },
+    "required": ["verdict", "confidence", "size_multiplier", "reasons_for", "reasons_against", "risk_flags", "summary"],
+}
+
+
 class LLM(ABC):
     @abstractmethod
     def explain(self, prompt: str) -> Optional[str]: ...
@@ -35,6 +51,17 @@ class AnthropicLLM(LLM):
         except Exception:
             return None
 
+    def complete(self, prompt: str, system: str = "", max_tokens: int = 600, json_mode: bool = False,
+                 timeout_s: Optional[float] = None) -> Optional[str]:
+        try:
+            kw = {"system": system} if system else {}
+            if timeout_s:
+                kw["timeout"] = timeout_s
+            r = self.client.messages.create(model=self.model, max_tokens=max_tokens, messages=[{"role": "user", "content": prompt}], **kw)
+            return r.content[0].text.strip()
+        except Exception:
+            return None
+
 
 class OpenAICompatLLM(LLM):
     """Chat-completions client for Ollama / vLLM / OpenAI-style servers (gpt-oss by default). Never raises; after a failure it stays quiet for
@@ -44,7 +71,9 @@ class OpenAICompatLLM(LLM):
                  post: Optional[Callable[..., dict]] = None, clock: Callable[[], float] = time.monotonic):
         self.url, self.model, self.effort, self.timeout, self.cooldown = base_url.rstrip("/") + "/chat/completions", model, effort, timeout_s, cooldown_s
         self._post, self._clock, self._quiet_until = post or self._http_post, clock, 0.0
+        self._custom_post = post is not None
         self.last_error: Optional[str] = None
+        self.last_thinking: str = ""
 
     def _http_post(self, url: str, payload: dict, timeout: float) -> dict:
         import httpx
@@ -52,23 +81,61 @@ class OpenAICompatLLM(LLM):
         r.raise_for_status()
         return r.json()
 
-    def complete(self, prompt: str, system: str = "", max_tokens: int = 600) -> Optional[str]:
+    @property
+    def native_ollama(self) -> bool:
+        """Ollama's own /api/chat supports bounded thinking (`think`) and JSON-schema constrained output; the /v1 shim does not."""
+        return ":11434" in self.url or "ollama" in self.url.lower()
+
+    def complete(self, prompt: str, system: str = "", max_tokens: int = 600, json_mode: bool = False,
+                 timeout_s: Optional[float] = None) -> Optional[str]:
         if self._clock() < self._quiet_until:
             return None
         msgs = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
+        timeout = timeout_s or self.timeout
         try:
+            if self.native_ollama and not self._custom_post:
+                return self._complete_ollama(msgs, max_tokens, json_mode, timeout)
             body = {"model": self.model, "messages": msgs, "temperature": 0, "max_tokens": max_tokens, "stream": False}
             if "gpt-oss" in self.model.lower():            # only reasoning models accept this; Ollama returns an error for others (e.g. mistral)
                 body["reasoning_effort"] = self.effort
-            d = self._post(self.url, body, self.timeout)
+            if json_mode:
+                body["response_format"] = {"type": "json_object"}
+            d = self._post(self.url, body, timeout)
             self.last_error = None
-            txt = (d["choices"][0]["message"].get("content") or "").strip()
+            msg = d["choices"][0]["message"]
+            txt = (msg.get("content") or "").strip()
             return txt or None
         except Exception as e:
             self.last_error = f"{type(e).__name__}: {str(e)[:120]}"
             self._quiet_until = self._clock() + self.cooldown
             log.warning("llm unavailable (%s): %s", self.model, self.last_error)
             return None
+
+    def _complete_ollama(self, msgs, max_tokens: int, json_mode: bool, timeout: float) -> Optional[str]:
+        import httpx
+        base = self.url.split("/v1/")[0].rstrip("/")
+        think: object = False
+        m = self.model.lower()
+        if not json_mode:
+            pass                                                                    # short journal text: no thinking needed
+        elif "gpt-oss" in m:
+            think = self.effort if self.effort in ("low", "medium", "high") else "low"        # gpt-oss takes a level, not a bool
+        elif any(k in m for k in ("qwen3", "deepseek-r1", "magistral", "phi4-reasoning", "gemma4", "glm")):
+            think = self.effort != "off"                                                      # bounded by num_predict below
+        body = {"model": self.model, "messages": msgs, "stream": False, "think": think,
+                "options": {"temperature": 0, "num_predict": max_tokens}, "keep_alive": "30m"}
+        if json_mode:
+            body["format"] = REVIEW_SCHEMA
+        r = httpx.post(base + "/api/chat", json=body, timeout=timeout)
+        if r.status_code == 400 and "think" in r.text.lower():                    # model without thinking support: retry plainly
+            body.pop("think", None)
+            r = httpx.post(base + "/api/chat", json=body, timeout=timeout)
+        r.raise_for_status()
+        msg = (r.json() or {}).get("message") or {}
+        self.last_error = None
+        self.last_thinking = (msg.get("thinking") or "")[:4000]
+        txt = (msg.get("content") or "").strip()
+        return txt or None
 
     def explain(self, prompt: str) -> Optional[str]:
         return self.complete("In 2 sentences, explain this trade setup for a trading journal. Do not give advice or predictions.\n" + prompt,

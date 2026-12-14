@@ -6,3 +6,9 @@ body { @apply bg-bg text-slate-200 antialiased; }
 .btn { @apply rounded-md border border-line px-3 py-1.5 text-sm hover:bg-slate-800 disabled:opacity-40; }
 .btn-danger { @apply rounded-md bg-red-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-500; }
 .input { @apply rounded-md border border-line bg-bg px-2 py-1.5 text-sm outline-none focus:border-slate-500; }
+
+@keyframes flashUp { from { background-color: rgba(34,197,94,.45); } to { background-color: transparent; } }
+@keyframes flashDown { from { background-color: rgba(239,68,68,.45); } to { background-color: transparent; } }
+.flash-up { animation: flashUp .6s ease-out; border-radius: 3px; padding: 0 2px; }
+.flash-down { animation: flashDown .6s ease-out; border-radius: 3px; padding: 0 2px; }
+@media (prefers-reduced-motion: reduce) { .flash-up, .flash-down { animation: none; } }

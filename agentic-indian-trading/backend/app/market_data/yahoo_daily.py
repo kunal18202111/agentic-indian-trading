@@ -13,8 +13,13 @@ log = logging.getLogger("yahoo_daily")
 INDEX_TICKERS = {"NIFTY 50": "^NSEI", "BANK NIFTY": "^NSEBANK", "INDIA VIX": "^INDIAVIX", "SENSEX": "^BSESN"}
 
 
+# NSE symbols Yahoo lists under a new name (LTIMindtree became "LTM Limited")
+YAHOO_ALIASES = {"LTIM": "LTM"}
+
+
 def ticker_for(name: str) -> str:
-    return INDEX_TICKERS.get(name) or f"{name.strip().upper()}.NS"
+    n = name.strip().upper()
+    return INDEX_TICKERS.get(name) or f"{YAHOO_ALIASES.get(n, n)}.NS"
 
 
 def fetch_daily(name: str, days: int, history: Optional[Callable[..., pd.DataFrame]] = None) -> pd.DataFrame:

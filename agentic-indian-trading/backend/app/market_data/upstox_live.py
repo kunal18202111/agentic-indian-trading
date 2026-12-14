@@ -35,6 +35,7 @@ BASE = "https://api.upstox.com"
 INSTRUMENTS_URL = "https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz"
 BATCH = 100                                   # instrument keys per quotes call (docs allow more; stay conservative)
 CALLS_PER_MIN_BUDGET = 120
+HIST_TTL = 4 * 3600.0                          # cache for completed-session candles
 CANDLE_TTL = {"1m": 25.0, "5m": 45.0, "15m": 120.0, "30m": 180.0, "1h": 300.0, "1d": 6 * 3600.0}
 # our interval -> (unit, interval) of the V3 historical endpoint
 INTERVALS = {"1m": ("minutes", 1), "5m": ("minutes", 5), "15m": ("minutes", 15), "30m": ("minutes", 30), "1h": ("hours", 1), "1d": ("days", 1)}
@@ -138,7 +139,7 @@ class UpstoxLive:
     source = "upstox-live"
 
     def __init__(self, token: str, base_url: str = BASE, http_get: Optional[HttpGet] = None, fetch_bytes: Optional[Callable[[str], bytes]] = None,
-                 retry_secs: float = 60.0, clock: Callable[[], float] = time.monotonic):
+                 retry_secs: float = 60.0, clock: Callable[[], float] = time.monotonic, stream: Any = None):
         self._tok, self._base, self._get = token, base_url.rstrip("/"), http_get or _default_get
         self._bytes, self._retry, self._clock = fetch_bytes or _default_bytes, retry_secs, clock
         self._lock = threading.RLock()
@@ -150,6 +151,8 @@ class UpstoxLive:
         self.last_error: Optional[str] = None
         self.last_ok: Optional[float] = None
         self.last_bid_ask: Dict[str, Tuple[Optional[float], Optional[float]]] = {}
+        self.stream = stream                      # UpstoxStream (WebSocket ticks). REST below is the fallback when a tick is missing/old.
+        self.stream_max_age_s = 5.0
 
     # ---- plumbing ----
     def _budget_ok(self) -> bool:
@@ -189,9 +192,16 @@ class UpstoxLive:
 
     @property
     def recently_ok(self) -> bool:
+        if self.stream is not None and self.stream.healthy():
+            return True
         return self.last_ok is not None and self._clock() - self.last_ok < 120
 
+    def stream_status(self) -> Dict[str, Any]:
+        return self.stream.status() if self.stream is not None else {"enabled": False, "connected": False, "healthy": False}
+
     def refresh_interval(self, n_instruments: int) -> float:
+        if self.stream is not None and self.stream.healthy():
+            return 1.0                            # ticks are pushed; the board only re-reads memory
         return max(2.0, (n_instruments / BATCH + 1) * 60.0 / CALLS_PER_MIN_BUDGET + 0.5)
 
     def _load_master(self) -> bool:
@@ -219,6 +229,20 @@ class UpstoxLive:
     def _snaps_for(self, keys: Dict[str, str]) -> Dict[str, Snap]:
         """keys: our name -> instrument_key. One batched call per BATCH names."""
         out: Dict[str, Snap] = {}
+        if self.stream is not None and keys:
+            self.stream.ensure(keys.values())
+            missing: Dict[str, str] = {}
+            for name, ik in keys.items():
+                t = self.stream.tick(ik, self.stream_max_age_s)
+                if t is None:
+                    missing[name] = ik
+                    continue
+                chg = (t.ltp - t.prev_close) if t.prev_close else None
+                out[name] = Snap(t.ltp, t.prev_close, chg, t.change_pct, t.ltt, "upstox-stream")
+                self.last_bid_ask[name] = (t.bid, t.ask)
+            keys = missing
+            if not keys:
+                return out
         rev = {v: k for k, v in keys.items()}
         items = list(keys.items())
         now = datetime.now(IST)
@@ -254,7 +278,7 @@ class UpstoxLive:
         out: Dict[str, Quote] = {}
         for s, sn in self.stock_snaps(symbols).items():
             bid, ask = self.last_bid_ask.get(s, (None, None))
-            out[s] = Quote(s, sn.last, sn.ts, bid, ask, source=self.source)
+            out[s] = Quote(s, sn.last, sn.ts, bid, ask, source=sn.source if sn.source == "upstox-stream" else self.source)
         return out
 
     # ---- candles ----
@@ -274,10 +298,36 @@ class UpstoxLive:
         unit, n = INTERVALS[interval]
         end = datetime.now(IST)
         start = end - pd.Timedelta(days=max(1, days) + 1)
-        r = self._request(f"/v3/historical-candle/{key.replace('|', '%7C')}/{unit}/{n}/{end:%Y-%m-%d}/{start:%Y-%m-%d}")
-        if r is None:
-            raise DataUnavailable(f"no response ({self.last_error})")
-        df = parse_candles(r)
+        enc = key.replace('|', '%7C')
+        frames = []
+        hk = ("hist",) + ck                                  # completed sessions: they do not change during the day, so cache for hours
+        hit = self._candle_cache.get(hk)
+        if hit and self._clock() - hit[0] < HIST_TTL:
+            frames.append(hit[1])
+        else:
+            r = self._request(f"/v3/historical-candle/{enc}/{unit}/{n}/{end:%Y-%m-%d}/{start:%Y-%m-%d}")
+            if r is not None:
+                try:
+                    h = parse_candles(r)
+                    self._candle_cache[hk] = (self._clock(), h)
+                    frames.append(h)
+                except DataUnavailable:
+                    pass
+            elif hit:
+                frames.append(hit[1])                         # keep serving the last good history rather than nothing
+        # The historical endpoint returns completed sessions only; TODAY's bars come from the intraday endpoint. Without this every
+        # intraday strategy saw yesterday's last bar and the decision agent rejected everything as "stale bars".
+        if unit in ("minutes", "hours") or (unit == "days" and days <= 5):
+            ri = self._request(f"/v3/historical-candle/intraday/{enc}/{unit}/{n}")
+            if ri is not None:
+                try:
+                    frames.append(parse_candles(ri))
+                except DataUnavailable:
+                    pass
+        if not frames:
+            raise DataUnavailable(f"no candles ({self.last_error or 'empty response'})")
+        df = pd.concat(frames)
+        df = df[~df.index.duplicated(keep="last")].sort_index()
         self._candle_cache[ck] = (self._clock(), df)
         return df
 

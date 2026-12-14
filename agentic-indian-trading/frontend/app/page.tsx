@@ -1,7 +1,7 @@
 "use client";
 import { useApi } from "@/hooks/useApi";
 import { useLive } from "@/hooks/useLive";
-import { Card, Err, Page, Stat, Table, inr, tone } from "@/components/ui";
+import { Card, Err, Flash, Page, Stat, Table, inr, pct, tone } from "@/components/ui";
 import { Spark } from "@/components/Spark";
 
 export default function Overview() {
@@ -23,10 +23,11 @@ export default function Overview() {
         <Stat label="Expectancy / trade" value={inr(o?.expectancy, 2)} cls={tone(o?.expectancy)} />
       </div>
       <Card title="Equity curve"><Spark values={(eq.data ?? []).map((r) => r.equity)} /></Card>
-      <Card title="Live prices (live feed, refreshed every few seconds)">
-        <Table cols={["Symbol", "Last price", "Quote time"]}
+      <Card title="Live prices (every tick)">
+        <Table cols={["Symbol", "Last price", "Change", "Quote time"]}
           rows={Object.entries(live?.prices ?? {}).map(([sym, q]: any) => [sym,
-            <span key="p" className={q.dir > 0 ? "text-up" : q.dir < 0 ? "text-down" : ""}>{q.dir > 0 ? "▲ " : q.dir < 0 ? "▼ " : ""}{q.ltp.toFixed(2)}</span>,
+            <Flash key="p" value={q.ltp} className={q.dir > 0 ? "text-up" : q.dir < 0 ? "text-down" : ""}>{q.dir > 0 ? "▲ " : q.dir < 0 ? "▼ " : ""}{q.ltp.toFixed(2)}</Flash>,
+            <span key="c" className={tone(q.chg)}>{pct(q.chg)}</span>,
             new Date(q.ts).toLocaleTimeString("en-IN")])} empty="Prices appear during market hours (09:15-15:30 IST)" />
       </Card>
       <Card title="Open positions">

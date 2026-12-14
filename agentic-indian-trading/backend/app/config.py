@@ -41,7 +41,7 @@ class Settings(BaseSettings):
     upstox_access_token: Optional[str] = None  # Upstox ANALYTICS token (read-only, 1 year) - free market data; cannot place orders
     upstox_base_url: str = "https://api.upstox.com"
     upstox_stream_enabled: bool = True        # real-time WebSocket ticks (Market Data Feed V3); REST polling stays as the fallback
-    live_data_provider: str = "auto"          # auto = Upstox if UPSTOX_ACCESS_TOKEN is set, else Groww (paid data plan), else Angel One; or "upstox" / "groww" / "angel"
+    live_data_provider: str = "auto"          # auto = Upstox if UPSTOX_ACCESS_TOKEN is set, else Groww (paid data plan), else Angel One; or "upstox" / "groww" / "angel" / "yahoo" (free, no account, ~2 s delayed, unofficial: paper + display only)
     angel_api_key: Optional[str] = None        # free market data: Angel One SmartAPI (orders still go via Groww)
     angel_client_id: Optional[str] = None
     angel_pin: Optional[str] = None
