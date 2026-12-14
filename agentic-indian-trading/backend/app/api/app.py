@@ -962,7 +962,7 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
 
     def _trades_today():
         today = datetime.now(IST).date().isoformat()
-        return [{"label": f"{t['side']} {t['index']} {t['strike']:.0f}{t['kind']}", "net_pnl": t["net_pnl"], "why": t.get("exit_reason", "")}
+        return [{"label": f"{t.get('side', 'BUY')} {t.get('index', '?')} {float(t.get('strike', 0)):.0f}{t.get('kind', '')}", "net_pnl": t.get("net_pnl", 0.0), "why": t.get("exit_reason", "")}
                 for t in options.state["trades"] if str(t.get("exit_ts", ""))[:10] == today]
 
     def _opt_day():
