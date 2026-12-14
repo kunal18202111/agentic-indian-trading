@@ -55,6 +55,7 @@ class OptReq(BaseModel):
     note: str = ""
     side: str = "BUY"               # BUY (long) or SELL (write the option)
     lots: Optional[int] = None      # default: sized by the per-trade risk limit
+    force: bool = False             # owner override of a NO/WAIT research verdict (logged)
 
 
 class LegReq(BaseModel):
@@ -69,6 +70,7 @@ class StratReq(BaseModel):
     legs: List[LegReq]
     label: str = "custom"
     note: str = ""
+    force: bool = False
 
 
 class ChatReq(BaseModel):
@@ -249,7 +251,8 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
             return float(system.md.index_candles(name, "5m", 1)["close"].iloc[-1])
         return _y("last" + name, ttl, go)
 
-    options = OptionsPaper(lambda: idx_last("INDIA VIX", 60), opt_bars, lambda n: idx_last(OPT_IDX[n]))
+    options = OptionsPaper(lambda: idx_last("INDIA VIX", 60), opt_bars, lambda n: idx_last(OPT_IDX[n]),
+                           cfg=lambda: system.cfg.config.options_view())      # live settings: edits in Settings / PUT /api/config apply at once
     if settings.upstox_access_token:                           # real option chain (free Upstox analytics token); otherwise the model chain
         from ..market_data.upstox_chain import UpstoxChain
         options.real_chain = UpstoxChain(settings.upstox_access_token, settings.upstox_base_url)
@@ -318,6 +321,64 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
     options.desk_gate = lambda idx, d: desk.allows(d, "option", index=idx) if system.cfg.config.desk_gate else (True, "desk gate off")
     system.decision_agent.desk_gate = lambda d: desk.allows(d, "stock")
 
+    # ---- pre-trade research gate: desk plan + multi-timeframe technicals + global cues + heavyweight news + volatility + costs ----
+    from ..desk import readiness as _ready, globalcues as _glob
+    from ..options import chain as _chain
+
+    def heavy_news(syms):
+        # each Google News fetch takes ~10 s; fetch the heavyweights in parallel (the agent caches each for 15 min), then assess from cache
+        from concurrent.futures import ThreadPoolExecutor
+        now_u = datetime.now(timezone.utc)
+        def one(sy):
+            try:
+                system.news_agent.for_symbol(sy, now_u)
+            except Exception:
+                pass
+        with ThreadPoolExecutor(max_workers=len(syms)) as ex:
+            list(ex.map(one, syms))
+        return system.news_agent.assess(syms, now_u)
+
+    def research_warm():
+        # keep the dossier sources warm so the pre-trade check is instant when an entry is requested
+        for ix in ("NIFTY", "BANKNIFTY"):
+            try:
+                research_dossier(ix, datetime.now(IST))
+            except Exception:
+                pass
+
+    def research_dossier(index: str, now: datetime) -> dict:
+        """Everything a trader reads before the first entry: the plan, five timeframes, global markets, heavyweight news, IV."""
+        p = desk.plan or {}
+        view = (p.get("indices") or {}).get(index, {})
+        fresh = bool(p) and p.get("date") == now.date().isoformat() and p.get("as_of") and (now - datetime.fromisoformat(p["as_of"])).total_seconds() <= 900
+        dk = {"status": desk_status(now), "plan_ok": bool(fresh), "plan_why": "no fresh desk plan (none today, or older than 15 minutes)" if not fresh else "",
+              "bias": view.get("bias") or (p.get("market") or {}).get("bias", "NEUTRAL"), "event_risk": bool(p.get("event_risk")), "levels": view.get("levels") or {}}
+        deep = _y("deep" + index, 30, lambda: _ready.deep_technicals(opt_bars(index), desk_daily(index)))
+        try:
+            glob = _glob.get()
+        except Exception:
+            glob = None
+        try:
+            hv = _ready.HEAVY[index]
+            news = _y("heavynews" + index, 600, lambda: heavy_news(hv))
+        except Exception:
+            news = None
+        try:
+            iv = _chain.iv_stats(idx_last("INDIA VIX", 60))
+        except Exception:
+            iv = None
+        return {"desk": dk, "deep": deep, "glob": glob, "news": news, "iv": iv}
+
+    def readiness_fn(index, direction, instrument, analysis, stop_rs, now):
+        d = research_dossier(index, now)
+        return _ready.evaluate(direction=direction, instrument=instrument, index=index, now=now.astimezone(IST), desk=d["desk"], deep=d["deep"], glob=d["glob"],
+                               news=d["news"], iv=d["iv"], analysis=analysis, stop_rs=stop_rs, entry_before=options.cfg["entry_before"])
+
+    options.readiness_fn = readiness_fn
+
+    import threading as _th
+    _th.Thread(target=research_warm, daemon=True).start()
+
     def desk_tick():
         from ..trading.runner import market_open
         now = datetime.now(IST)
@@ -328,6 +389,7 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
         if last and datetime.fromisoformat(last) >= boundary:
             return
         desk.refresh(now)
+        research_warm()
 
     async def desk_loop():
         while True:
@@ -688,10 +750,26 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
         if system.kill.engaged:
             raise HTTPException(409, "kill switch engaged")
         r = options.manual_entry(req.index.upper(), req.kind.upper(), req.strike, req.note, datetime.now(IST),
-                                 side=req.side.upper(), lots=req.lots)
+                                 side=req.side.upper(), lots=req.lots, force=req.force)
         if not r["ok"]:
             raise HTTPException(409, r["why"])
         return r
+
+    @app.get("/api/research/{index}")
+    def research(index: str):
+        """The full pre-trade dossier for NIFTY/BANKNIFTY: desk plan, 5m/10m/15m/1h/daily technicals, global cues, heavyweight news, IV, and a
+        readiness verdict for each of the four basic directional / range stances. Read-only."""
+        idx = index.upper()
+        if idx not in OPT_IDX:
+            raise HTTPException(422, "index must be NIFTY or BANKNIFTY")
+        now = datetime.now(IST)
+        d = research_dossier(idx, now)
+        stances = {}
+        for lab, direction, inst in (("bullish (long call / long future)", "UP", "long_premium"), ("bearish (long put / short future)", "DOWN", "long_premium"),
+                                     ("range-bound (iron condor / short strangle)", "NEUTRAL", "short_premium")):
+            stances[lab] = _ready.evaluate(direction=direction, instrument=inst, index=idx, now=now, desk=d["desk"], deep=d["deep"], glob=d["glob"], news=d["news"],
+                                           iv=d["iv"], analysis={"entry_cost": 0, "reward_risk": None}, stop_rs=options.cfg["max_loss_rs"], entry_before=options.cfg["entry_before"])
+        return {**d, "as_of": now.isoformat(), "stances": stances, "price": d["deep"]["price"]}
 
     @app.get("/api/options/analyze")
     def options_analyze(index: str = "NIFTY", kind: str = "CE", side: str = "BUY", strike: Optional[float] = None, lots: Optional[int] = None):
@@ -728,7 +806,7 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
             raise HTTPException(409, "strategies are PAPER mode only")
         if system.kill.engaged:
             raise HTTPException(409, "kill switch engaged")
-        r = options.strategy_place(req.index.upper(), [l.model_dump() for l in req.legs], req.note or "dashboard", datetime.now(IST), req.label)
+        r = options.strategy_place(req.index.upper(), [l.model_dump() for l in req.legs], req.note or "dashboard", datetime.now(IST), req.label, force=req.force)
         if not r["ok"]:
             raise HTTPException(409, r["why"])
         return r

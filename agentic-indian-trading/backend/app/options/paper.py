@@ -121,6 +121,8 @@ class OptionsPaper:
         self._cfg_src = cfg                      # None, a dict of overrides, or a callable returning the live settings (TradingConfig.options_view)
         self.real_chain: Any = None                 # UpstoxChain (real option data) or None -> model prices
         self.desk_gate: Optional[Callable[[str, str], tuple]] = None      # (index, "UP"/"DOWN") -> (ok, why)
+        # Pre-trade research gate: (index, direction UP/DOWN/NEUTRAL, instrument, analysis, stop_rs, now) -> readiness report
+        self.readiness_fn: Optional[Callable[..., Dict[str, Any]]] = None
         self.watch: Dict[str, Dict[str, Any]] = {}
         self.last_boundary: Optional[datetime] = None
         self.log: List[str] = []
@@ -353,6 +355,35 @@ class OptionsPaper:
                      side=side, analysis=an, margin=an["margin"])
         return {"ok": True, "pos": pos, "analysis": an}
 
+    def _ready(self, name: str, direction: str, instrument: str, analysis: Dict[str, Any], stop_rs: float, now: datetime) -> Optional[Dict[str, Any]]:
+        if self.readiness_fn is None:
+            return None
+        try:
+            return self.readiness_fn(name, direction, instrument, analysis, stop_rs, now)
+        except Exception as e:                                     # a broken research feed must block, never silently pass
+            return {"verdict": "NO", "checks": [], "fails": 1, "warns": 0, "passes": 0, "headline": f"NO: the research gate failed to run ({type(e).__name__}: {str(e)[:100]})"}
+
+    def _ready_single(self, pos: "OptPos", now: datetime) -> Optional[Dict[str, Any]]:
+        qty = pos.lot * pos.lots
+        mid = pos.last_premium or pos.entry_premium
+        cost = 2 * abs(pos.entry_premium - mid) * qty + charges(pos.entry_premium, qty, pos.side) + charges(pos.entry_premium, qty, "SELL" if pos.side == "BUY" else "BUY")
+        loss = abs(pos.entry_premium - pos.stop) * qty
+        a = dict(pos.analysis); a["entry_cost"] = round(cost, 0)
+        if pos.side == "BUY":
+            up = pos.kind == "CE"; inst = "long_premium"
+        else:
+            up = pos.kind == "PE"; inst = "short_premium"
+        return self._ready(pos.index, "UP" if up else "DOWN", inst, a, loss, now)
+
+    def _block(self, rep: Optional[Dict[str, Any]], force: bool, what: str) -> Optional[Dict[str, Any]]:
+        """None to proceed, else the refusal. WAIT and NO both stop the trade; `force` is the owner's explicit, logged override."""
+        if rep is None or rep["verdict"] == "GO":
+            return None
+        if force:
+            self._note(f"OWNER OVERRIDE of research verdict on {what}: {rep['headline']}")
+            return None
+        return {"ok": False, "why": f"Research gate says {rep['headline']}", "readiness": rep}
+
     def analyze(self, name: str, kind: str, strike: Optional[float], side: str, lots: Optional[int], now: datetime) -> Dict[str, Any]:
         """What-if analysis for the dashboard 'Analyze' button. Places nothing."""
         with _lock:
@@ -361,6 +392,7 @@ class OptionsPaper:
             p = r.pop("pos")
             r["contract"] = {"index": p.index, "kind": p.kind, "strike": p.strike, "expiry": p.expiry, "side": p.side, "lots": p.lots, "lot": p.lot,
                              "entry_premium": p.entry_premium, "stop": p.stop, "target": p.target, "margin": p.margin}
+            r["readiness"] = self._ready_single(p, now)
         return r
 
     def _commit(self, pos: OptPos, now: datetime, tag: str) -> None:
@@ -404,10 +436,13 @@ class OptionsPaper:
         r = self.build(name, kind, None, side, None, now, reason)
         if not r["ok"]:
             self._note(f"{name} {side} {kind}: skipped, {r['why']}"); return
+        rep = self._ready_single(r["pos"], now)
+        if rep is not None and rep["verdict"] != "GO":
+            self._note(f"{name} {side} {kind}: research gate {rep['headline']}"); return
         self._commit(r["pos"], now, "ENTER")
 
     def manual_entry(self, name: str, kind: str, strike: Optional[float], note: str, now: datetime,
-                     side: str = "BUY", lots: Optional[int] = None) -> Dict[str, Any]:
+                     side: str = "BUY", lots: Optional[int] = None, force: bool = False) -> Dict[str, Any]:
         """Owner-requested paper entry that skips the observation wait (it keeps the position, trade-count, loss, margin and
         per-trade risk limits). Tagged MANUAL so it is never mistaken for a system signal."""
         with _lock:
@@ -420,9 +455,13 @@ class OptionsPaper:
             r = self.build(name, kind, strike, side, lots, now, f"MANUAL (owner-requested, skips the observation wait): {note}")
             if not r["ok"]:
                 return {"ok": False, "why": r["why"], "analysis": r.get("analysis")}
+            rep = self._ready_single(r["pos"], now)
+            blocked = self._block(rep, force, f"{name} {side} {kind}")
+            if blocked:
+                return {**blocked, "analysis": r["analysis"]}
             self._commit(r["pos"], now, "MANUAL ENTER")
             self._save()
-            return {"ok": True, "position": asdict(r["pos"]), "analysis": r["analysis"]}
+            return {"ok": True, "position": asdict(r["pos"]), "analysis": r["analysis"], "readiness": rep}
 
     def close_one(self, index: str, now: datetime, why: str = "owner close") -> bool:
         with _lock:
@@ -554,8 +593,26 @@ class OptionsPaper:
         a = strat.analyze(ls, spot=c["spot"], lot=c["spec"]["lot"], t=c["t"], iv=c["iv"], fut_t=c["fut_t"], margin_pct=self.cfg["margin_pct"])
         stop = min(a["max_loss"], self.cfg["max_loss_rs"]) if a["max_loss"] else self.cfg["max_loss_rs"]
         target = round(0.6 * a["max_profit"], 0) if a["max_profit"] else round(stop * 1.5, 0)
+        # What the trade costs the instant it is opened: entry at the ask/bid, immediate exit at the opposite side, plus charges both ways.
+        lot = c["spec"]["lot"]; cost = 0.0
+        for lg in ls:
+            px = self._leg_fill(lg, c, now, closing=True); qty = lg["lots"] * lot
+            cost += -((px - lg["entry"]) * qty * (1 if lg["side"] == "BUY" else -1))
+            cost += self._pkg_charges(lg, lg["entry"], lot, lg["side"]) + self._pkg_charges(lg, px, lot, "SELL" if lg["side"] == "BUY" else "BUY")
+        a["entry_cost"] = round(cost, 0)
+        a["stop_room"] = round(stop - cost, 0)
+        d = abs(a["greeks"]["delta"])
+        a["stop_room_points"] = round(a["stop_room"] / d, 1) if d > 1 else None
+        a["cost_points"] = round(cost / d, 1) if d > 1 else None
+        if cost > 0.15 * stop:
+            a["notes"].append(f"COST WARNING: the trade starts about Rs {cost:,.0f} down (spread + charges both ways)" +
+                              (f", equal to {a['cost_points']} index points" if a["cost_points"] else "") + f". The Rs {stop:,.0f} stop leaves only Rs {a['stop_room']:,.0f}"
+                              + (f" (about {a['stop_room_points']} index points)" if a["stop_room_points"] else "") + " of real room before it triggers.")
+        from ..desk import readiness as _rd
+        a.setdefault("days_to_expiry", round(c["t"] * 365, 2))
+        rep = self._ready(name, _rd.direction_of(a, ls), _rd.instrument_of(ls), a, stop, now)
         return {"ok": True, "legs": ls, "analysis": a, "stop_pnl": -round(stop, 0), "target_pnl": target, "lot": c["spec"]["lot"],
-                "expiry": c["expiry"].isoformat(), "fut_expiry": c["fut_expiry"].isoformat()}
+                "expiry": c["expiry"].isoformat(), "fut_expiry": c["fut_expiry"].isoformat(), "readiness": rep}
 
     def _pkg_charges(self, lg: Dict[str, Any], px: float, lot: int, side: str) -> float:
         qty = lg["lots"] * lot
@@ -564,7 +621,7 @@ class OptionsPaper:
             return round(20 + turn * 0.0000173 + 0.18 * (20 + turn * 0.0000173) + (turn * 0.0002 if side == "SELL" else 0) + (turn * 0.00002 if side == "BUY" else 0), 2)
         return charges(px, qty, side)
 
-    def strategy_place(self, name: str, legs: List[Dict[str, Any]], note: str, now: datetime, label: str = "custom") -> Dict[str, Any]:
+    def strategy_place(self, name: str, legs: List[Dict[str, Any]], note: str, now: datetime, label: str = "custom", force: bool = False) -> Dict[str, Any]:
         with _lock:
             c0, d = self.cfg, self.state["day"]
             if d["date"] != now.date().isoformat():
@@ -579,6 +636,9 @@ class OptionsPaper:
             if not r["ok"]:
                 return r
             a = r["analysis"]
+            blocked = self._block(r.get("readiness"), force, f"{name} {label}")
+            if blocked:
+                return {**blocked, "analysis": a}
             if a["margin"] + self.open_margin() > c0["capital_rs"] * c0["max_margin_pct"] / 100:
                 return {"ok": False, "why": f"needs margin about Rs {a['margin']:,.0f}; only Rs {max(c0['capital_rs'] * c0['max_margin_pct'] / 100 - self.open_margin(), 0):,.0f} of the budget is free", "analysis": a}
             lot = r["lot"]; ec = sum(self._pkg_charges(lg, lg["entry"], lot, lg["side"]) for lg in r["legs"])

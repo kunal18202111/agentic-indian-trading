@@ -236,3 +236,14 @@ def test_totals_combine_positions_strategies_and_realised():
     assert t["open_positions"] == 1 and t["open_strategies"] == 1
     assert abs(t["unrealised"] - (s["positions"][0]["unrealised"] + s["packages"][0]["unrealised"])) < 0.01
     assert abs(t["today"] - t["unrealised"]) < 0.01 or t["realised_today"] == 0
+
+
+def test_analysis_states_entry_cost_and_real_stop_room():
+    o = _book(capital_rs=500000.0)
+    now = datetime(2026, 12, 11, 11, 30, tzinfo=IST)
+    a = o.strategy_analyze("NIFTY", [{"kind": "FUT", "side": "SELL", "strike": 0, "lots": 1}], now)["analysis"]
+    assert a["entry_cost"] > 600 and a["stop_room"] == 3500 - a["entry_cost"] and a["cost_points"] > 8
+    assert any("COST WARNING" in n for n in a["notes"])
+    p = o.strategy_place("NIFTY", [{"kind": "FUT", "side": "SELL", "strike": 0, "lots": 1}], "t", now, "short_future")
+    o2 = o.snapshot(now)["packages"][0]["unrealised"]
+    assert abs(o2 + a["entry_cost"]) < 120                               # the predicted cost is what it actually starts at
