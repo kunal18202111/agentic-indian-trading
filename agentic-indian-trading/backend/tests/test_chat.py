@@ -39,3 +39,9 @@ def test_chat_recommendation_intent():
     from app.chat_intent import parse
     for t in ("what should I buy today", "give me a recommendation", "any ideas?", "need advice on nifty"):
         assert parse(t)["intent"] == "recommend", t
+
+
+def test_pause_intent():
+    for t in ("pause trading", "stop trading", "halt everything", "pause", "stop new entries"):
+        assert parse(t)["intent"] == "pause", t
+    assert parse("kill")["intent"] == "unsupported"

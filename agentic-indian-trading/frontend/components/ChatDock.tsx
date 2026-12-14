@@ -115,7 +115,12 @@ export function ChatDock() {
   }
 
   const clear = () => { stopSpeaking(); setMsgs([]); };
-  const runPlaybook = (p: Playbook) => submit(p.id === "pre_trade_check" ? "Is it a good time to buy NIFTY call?" : p.title);
+  const runPlaybook = (p: Playbook) => {
+    if (p.id === "stock_view") { setText("What is your view on "); return; }                 // needs a symbol: let the user finish the sentence
+    const q: Record<string, string> = { pre_trade_check: "Is it a good time to buy NIFTY call?", system_check: "Is everything running ok?", last_trade: "Why did the last trade lose?", golive_readiness: "Are we ready to go live?" };
+    submit(q[p.id] ?? p.title);
+  };
+  const pauseNow = () => { if (window.confirm("Pause trading? No new entries; open positions keep their stops. Resuming needs your PIN on the dashboard.")) submit("pause trading"); };
 
   if (!open) return <button onClick={() => setOpen(true)} className="fixed bottom-5 right-5 z-40 flex items-center gap-2 rounded-full bg-sky-600 px-4 py-3 text-sm font-semibold text-white shadow-lg hover:bg-sky-500" aria-label="Open assistant"><span aria-hidden>💬</span> Assistant</button>;
 
@@ -183,6 +188,7 @@ export function ChatDock() {
           {(pbs.length ? pbs.map(p => ({ label: p.title, run: () => runPlaybook(p), custom: p.custom })) : QUICK.map(q => ({ label: q, run: () => submit(q), custom: false }))).map(c => (
             <button key={c.label} onClick={c.run} disabled={busy} className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] hover:bg-slate-700 disabled:opacity-40 ${c.custom ? "border-emerald-600 text-emerald-300" : "border-line text-slate-300"}`}>{c.label}</button>))}
           <button onClick={() => submit("What should I buy?")} disabled={busy} className="shrink-0 rounded-full border border-line px-2.5 py-1 text-[11px] text-slate-300 hover:bg-slate-700 disabled:opacity-40">What should I buy?</button>
+          <button onClick={pauseNow} disabled={busy} className="shrink-0 rounded-full border border-red-700 px-2.5 py-1 text-[11px] text-red-300 hover:bg-red-950 disabled:opacity-40">Pause trading</button>
         </div>
       </div>
       <form onSubmit={e => { e.preventDefault(); submit(text); }} className="flex items-center gap-2 px-3 pb-3">

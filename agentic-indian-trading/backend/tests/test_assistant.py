@@ -84,3 +84,51 @@ def test_questions_route_to_playbooks_not_trades():
     for t in ("sell BANKNIFTY put", "buy NIFTY call", "close options"):
         assert not q.match(t)
     assert parse("is it a good time to sell BANKNIFTY put")["intent"] == "options_trade"      # the parser alone WOULD trade; the chat route must pre-empt it
+
+
+def _ctx2():
+    c = fake_ctx()
+    c["health"] = lambda: {"mode": "PAPER", "runner": True, "kill_switch": False, "last_cycle_age_s": 120, "data_source": "yahoo-live", "simulated_data": False,
+                           "database": True, "audit_intact": True, "agents_in_error": []}
+    c["golive"] = lambda: {"stage": "PAPER", "next": "LIVE_1SHARE", "qty_cap": 0, "can_promote": False,
+                           "evidence": [{"name": "paper days", "ok": False, "detail": "3 of 40"}]}
+    c["recs"] = lambda: {"index_calls": [], "session": None, "stock_calls": [{"symbol": "RELIANCE", "action": "BUY", "price": 1300, "stop": 1280, "target_1": 1320, "target_2": 1340, "setup_score": 7, "why": ["trend up"]}]}
+    c["recent_closed"] = lambda: [{"label": "BUY NIFTY 25850CE", "when": "14 Dec 11:05", "net_pnl": -800.0, "why": "stop", "entry_reason": "bias"},
+                                  {"label": "x", "when": "14 Dec 10:00", "net_pnl": -100.0, "why": "stop"}, {"label": "y", "when": "13 Dec", "net_pnl": 50.0, "why": "target"}]
+    return c
+
+
+def test_new_playbooks_and_health_flags():
+    a = AssistantAgent(_ctx2())
+    r = a.handle("is everything running ok?")
+    assert r["playbook"] == "system_check" and r["sections"][0]["lines"][0] == "All systems normal."
+    c = _ctx2(); c["health"] = lambda: {"mode": "PAPER", "runner": False, "database": True, "audit_intact": True, "last_cycle_age_s": 2000, "simulated_data": True}
+    bad = AssistantAgent(c).handle("system health check")
+    assert bad["sections"][0]["lines"][0].startswith("ATTENTION") and "runner is stopped" in bad["sections"][0]["lines"][0]
+    g = a.handle("are we ready to go live?")
+    assert g["playbook"] == "golive_readiness" and any("✗ paper days" in l for l in g["sections"][0]["lines"]) and "cannot promote" in g["sections"][0]["lines"][-1]
+    s = a.handle("what is the price of reliance")
+    assert s["playbook"] == "stock_view" and "BUY RELIANCE" in s["sections"][0]["lines"][0]
+    assert "not on today's radar" in a.handle("how is zzzco doing")["sections"][0]["lines"][0]
+    lt = a.handle("why did the last trade lose")
+    assert lt["playbook"] == "last_trade" and "2 losing trades in a row" in " ".join(lt["sections"][0]["lines"])
+
+
+def test_follow_up_reuses_previous_playbook():
+    a = AssistantAgent(_ctx2())
+    first = a.handle("is it a good time to buy NIFTY call")
+    assert first["params"] == {"index": "NIFTY", "direction": "UP"}
+    fu = a.handle("what about banknifty?")
+    assert fu["playbook"] == "pre_trade_check" and fu["params"]["index"] == "BANKNIFTY" and fu["params"]["direction"] == "UP"
+    fu2 = a.handle("and the put?")
+    assert fu2["playbook"] == "pre_trade_check" and fu2["params"]["direction"] == "DOWN" and fu2["params"]["index"] == "BANKNIFTY"
+    assert AssistantAgent(_ctx2()).handle("and banknifty?") is None        # nothing to follow up on
+
+
+def test_llm_gets_conversation_history():
+    seen = []
+    class L:
+        def complete(self, prompt, system="", max_tokens=0): seen.append(prompt); return "ok answer"
+    a = AssistantAgent(_ctx2(), L())
+    a.handle("tell me about the market mood"); a.handle("and the vix?")
+    assert "Conversation so far" in seen[-1] and "tell me about the market mood" in seen[-1]

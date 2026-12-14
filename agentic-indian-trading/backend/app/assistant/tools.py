@@ -101,5 +101,81 @@ def check_trade(ctx, a):
     return {"title": f"Pre-trade check: {idx} {way}", "lines": lines, "data": {"verdict": rep["verdict"]}}
 
 
-TOOLS: Dict[str, Tool] = {"market_overview": market_overview, "index_research": index_research, "recommendations": recommendations, "positions": positions,
+def system_health(ctx, a):
+    """Is the machine doing its job? Feed, runner, last cycle, kill switch, mode, broker, LLM: the first thing to ask while away from the desk."""
+    h = ctx["health"]()
+    lines, bad = [], []
+    lines.append(f"Mode {h.get('mode')}; runner {'running' if h.get('runner') else 'STOPPED'}; kill switch {'ON' if h.get('kill_switch') else 'off'}.")
+    age = h.get("last_cycle_age_s")
+    lines.append("No decision cycle has run yet today." if age is None else f"Last decision cycle {age / 60:.0f} min ago.")
+    lines.append(f"Data feed: {h.get('data_source')}{' (SIMULATED)' if h.get('simulated_data') else ''}; database {'ok' if h.get('database') else 'DOWN'}; audit log {'intact' if h.get('audit_intact') else 'BROKEN'}.")
+    if not h.get("runner"):
+        bad.append("the runner is stopped, so nothing is being monitored")
+    if h.get("simulated_data"):
+        bad.append("the data feed is simulated")
+    if not h.get("database"):
+        bad.append("the database is down")
+    if not h.get("audit_intact"):
+        bad.append("the audit chain failed verification")
+    if h.get("agents_in_error"):
+        bad.append("agents in error: " + ", ".join(h["agents_in_error"]))
+    if age is not None and age > 900 and h.get("mode") in ("PAPER", "LIVE_AUTONOMOUS"):
+        bad.append(f"no decision cycle for {age / 60:.0f} minutes")
+    lines.insert(0, "ATTENTION: " + "; ".join(bad) + "." if bad else "All systems normal.")
+    return {"title": "System health", "lines": lines, "data": {"ok": not bad, "problems": bad}}
+
+
+def golive_readiness(ctx, a):
+    """Where the go-live evidence stands. Reports only: promotion needs the owner PIN and a typed phrase on the dashboard."""
+    r = ctx["golive"]()
+    lines = [f"Stage {r['stage']}" + (f", next {r['next']}" if r.get("next") else ", final stage") + f"; quantity cap {r.get('qty_cap')}."]
+    for c in r.get("evidence") or []:
+        lines.append(f"{'✓' if c['ok'] else '✗'} {c['name']}: {c['detail']}")
+    lines.append("Evidence met: promotion is possible from the dashboard (owner PIN + typed phrase)." if r.get("can_promote")
+                 else "Not ready to promote. I cannot promote for you; that needs your PIN and the typed phrase on the dashboard.")
+    return {"title": "Go-live readiness", "lines": lines, "data": {"stage": r["stage"], "can_promote": bool(r.get("can_promote"))}}
+
+
+def stock_view(ctx, a):
+    sym = str(a.get("symbol", "")).upper()
+    if sym in ("NIFTY", "NIFTY50", "BANKNIFTY", "BANK"):
+        return index_research(ctx, {"index": "BANKNIFTY" if sym in ("BANKNIFTY", "BANK") else "NIFTY"})
+    calls = (ctx["recs"]().get("stock_calls") or [])
+    c = next((x for x in calls if str(x.get("symbol", "")).upper() == sym), None)
+    if c is None:
+        names = ", ".join(sorted({str(x.get("symbol")) for x in calls})[:12])
+        return {"title": f"{sym or 'Stock'} view", "lines": [f"{sym or 'That stock'} is not on today's radar, so I have no checked view of it." + (f" On the radar: {names}." if names else "")], "data": {}}
+    lines = [f"{c['action']} {sym} near {c.get('price')}" + (f", stop {c.get('stop')}, targets {c.get('target_1')} / {c.get('target_2')}" if c["action"] in ("BUY", "SELL") else "") + f" (setup score {c.get('setup_score')})."]
+    for k in ("why", "reasons", "checks"):
+        v = c.get(k)
+        if isinstance(v, list):
+            lines += [str(x if not isinstance(x, dict) else x.get("why") or x.get("check")) for x in v[:5]]
+            break
+        if isinstance(v, str):
+            lines.append(v)
+            break
+    return {"title": f"{sym} view", "lines": lines, "data": {"action": c["action"]}}
+
+
+def last_trade(ctx, a):
+    """The most recent closed trade (equity or options) with its exit reason: answers 'why did that lose?'."""
+    rows = ctx["recent_closed"]()
+    if not rows:
+        return {"title": "Last trade", "lines": ["No closed trades yet."], "data": {}}
+    t = rows[0]
+    lines = [f"{t['label']} closed {t['when']}: net {_inr(t['net_pnl'])}, exit reason: {t['why'] or 'not recorded'}."]
+    if t.get("entry_reason"):
+        lines.append(f"Entry reason: {t['entry_reason']}")
+    streak = 0
+    for r in rows:
+        if r["net_pnl"] < 0:
+            streak += 1
+        else:
+            break
+    if streak >= 2:
+        lines.append(f"That is {streak} losing trades in a row.")
+    return {"title": "Last trade", "lines": lines, "data": {"net_pnl": t["net_pnl"]}}
+
+
+TOOLS: Dict[str, Tool] = {"system_health": system_health, "golive_readiness": golive_readiness, "stock_view": stock_view, "last_trade": last_trade, "market_overview": market_overview, "index_research": index_research, "recommendations": recommendations, "positions": positions,
                           "pnl_today": pnl_today, "risk_status": risk_status, "trade_log_today": trade_log_today, "check_trade": check_trade}

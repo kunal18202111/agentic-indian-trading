@@ -538,10 +538,10 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
         trades = [{"symbol": t.symbol, "strategy": t.strategy, "net_pnl": float(t.net_pnl or 0)} for t in rows]
         return build_eod_report(system.status(), trades, _opt_totals(), now)
 
-    def tg_pause() -> str:
-        system.kill.engage("paused from Telegram")
-        system.modes.force_research("paused from Telegram")
-        system.audit.record("kill_engaged", {"via": "telegram"}, actor="owner")
+    def tg_pause(via: str = "Telegram") -> str:
+        system.kill.engage(f"paused from {via}")
+        system.modes.force_research(f"paused from {via}")
+        system.audit.record("kill_engaged", {"via": via.lower()}, actor="owner")
         n = len(system.pm.positions)
         return "Paused: kill switch ON, no new entries. Exits keep running." + (f" {n} equity position(s) still open - /flatten closes them." if n else "")
 
@@ -1094,9 +1094,31 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
         d = dict(options.state["day"])
         return d if d.get("date") == datetime.now(IST).date().isoformat() else {"date": "", "trades": 0, "pnl": 0.0}
 
+    def _recent_closed(n: int = 8):
+        """Newest-first closed trades across equity and options, for 'why did the last trade lose'."""
+        rows = []
+        try:
+            for t in system.pm.journal(system.modes.mode if system.modes.mode != "RESEARCH" else "PAPER")[-n:]:
+                rows.append({"ts": t.exit_ts, "label": f"{t.symbol} ({t.strategy})", "net_pnl": float(t.net_pnl or 0), "why": t.exit_reason, "entry_reason": (t.entry_reason or "")[:200]})
+        except Exception:
+            log.exception("equity journal for assistant failed")
+        for t in options.state["trades"][-n:]:
+            try:
+                ts = datetime.fromisoformat(str(t.get("exit_ts")))
+            except Exception:
+                continue
+            rows.append({"ts": ts, "label": f"{t.get('side', 'BUY')} {t.get('index', '?')} {float(t.get('strike', 0)):.0f}{t.get('kind', '')}", "net_pnl": float(t.get("net_pnl", 0.0)),
+                         "why": t.get("exit_reason", ""), "entry_reason": str(t.get("note", ""))[:200]})
+        for r in rows:
+            if r["ts"].tzinfo is None:
+                r["ts"] = r["ts"].replace(tzinfo=IST)
+        rows.sort(key=lambda r: r["ts"], reverse=True)
+        return [{**r, "when": r["ts"].astimezone(IST).strftime("%d %b %H:%M")} for r in rows[:n]]
+
     assistant_ctx = {"status": system.status, "options": options.snapshot, "desk": lambda: desk.plan, "research": lambda ix: research_index(ix), "recs": lambda: recommendations(),
                      "pnl": lambda: pnl_summary(), "equity_positions": lambda: list(system.pm.positions), "opt_cfg": lambda: options.cfg, "opt_day": _opt_day,
-                     "options_totals": options.totals, "trades_today": _trades_today}
+                     "options_totals": options.totals, "trades_today": _trades_today,
+                     "health": lambda: health(), "golive": lambda: golive_report(), "recent_closed": lambda: _recent_closed()}
     assistant = AssistantAgent(assistant_ctx, getattr(system, "llm", None), _Path(__file__).resolve().parents[2] / "playbooks")
 
     @app.get("/api/assistant/playbooks")
@@ -1122,7 +1144,7 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
         import re as _re
         asked = bool(_re.match(r"\s*(is it|is this|is that|should i|can i|could i|would it|do you think|why|how|what if|am i)\b", req.text, _re.I))
         # informational questions go to the playbook agent; a question ("should I sell the put?") must never be read as a trade command
-        if kind in ("unknown", "status") or (asked and kind in ("options_trade", "equity_buy", "sell", "flatten_options")):
+        if kind in ("unknown", "status") or (asked and kind in ("options_trade", "equity_buy", "sell", "flatten_options", "pause")):
             ans = assistant.handle(req.text)
             if ans:
                 return {"ok": True, "intent": "playbook" if ans.get("playbook") else "answer", **ans}
@@ -1142,6 +1164,9 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
                 return {"ok": True, "intent": kind, "reply": " | ".join(lines) + " | " + rc["note"], "detail": rc}
             if kind == "unsupported":
                 return {"ok": False, "intent": kind, "reply": it["why"]}
+            if kind == "pause":                    # risk-reducing only, same action as Telegram /pause: no new entries, exits keep running
+                msg = tg_pause("chat")
+                return {"ok": True, "intent": kind, "reply": msg + " Resuming needs the dashboard and your PIN."}
             if kind == "status":
                 st = system.status()
                 snap = options.snapshot()

@@ -76,6 +76,7 @@ class TelegramControl:
             msg = upd.get("message") or {}
             chat = str((msg.get("chat") or {}).get("id", ""))
             text = (msg.get("text") or "").strip()
+            log.info("telegram update %s from chat %s", upd.get("update_id"), chat)
             if chat != self.chat_id:
                 log.warning("telegram: ignored a message from chat %s (not the owner)", chat)
                 continue
@@ -85,6 +86,7 @@ class TelegramControl:
                 self.reply("Send /help for the commands.")
                 continue
             cmd = text[1:].split()[0].split("@")[0].lower()
+            log.info("telegram command /%s received", cmd)
             fn = self.handlers.get(cmd)
             if fn is None:
                 self.reply(f"Unknown command /{cmd}.\n\n{HELP}")
@@ -95,6 +97,7 @@ class TelegramControl:
                 log.exception("telegram command /%s failed", cmd)
                 out = f"/{cmd} failed: {type(e).__name__}: {str(e)[:200]}"
             self.reply(out)
+            log.info("telegram command /%s answered (%d chars)%s", cmd, len(out or ""), f"; last_error={self.last_error}" if self.last_error else "")
             done += 1
         return done
 

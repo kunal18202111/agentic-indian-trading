@@ -33,6 +33,18 @@ BUILTIN: List[Dict[str, Any]] = [
     {"id": "why_wait", "title": "Why is the system waiting?", "description": "Explains what is blocking a trade and what would have to change.",
      "triggers": [r"\bwhy\b.*\b(wait\w*|not trading|no trade|not taking|blocked|no entry|skip\w*)\b", r"\bwhat('s| is) (blocking|stopping)\b", r"\bwhy (didn'?t|aren'?t|isn'?t) (you|it|we)\b"],
      "steps": [{"tool": "recommendations"}, {"tool": "index_research", "args": {"index": "NIFTY"}}, {"tool": "index_research", "args": {"index": "BANKNIFTY"}}]},
+    {"id": "system_check", "title": "Is everything running?", "description": "Feed, runner, last cycle, kill switch, mode: the check to run from a call.",
+     "triggers": [r"\b(system|health|everything|all)\b.*\b(ok|okay|fine|running|working|healthy|status)\b", r"\bare you (running|working|alive|ok)\b", r"\bhealth( check)?\b", r"\bis (the )?(system|bot|agent|backend|feed) (up|ok|okay|running|working)\b"],
+     "steps": [{"tool": "system_health"}, {"tool": "positions"}, {"tool": "pnl_today"}]},
+    {"id": "golive_readiness", "title": "Go-live readiness", "description": "Where the evidence for going live stands. Reports only; promotion stays with you.",
+     "triggers": [r"\b(go|going) live\b.*\b(ready|readiness|status|when|evidence|check)\b", r"\bready (to|for) (go )?live\b", r"\blive (readiness|status|stage|gate)\b", r"\bwhen (can|do) (we|i) go live\b"],
+     "steps": [{"tool": "golive_readiness"}]},
+    {"id": "stock_view", "title": "Stock view", "description": "The checked call for one radar stock.", "params": {"symbol": ""},
+     "triggers": [r"\b(price|view|analy[sz]e|analysis|outlook|call)\b.*\b(of|on|for)\b", r"\bhow is\b.*\b(doing|looking)\b", r"\bwhat about [a-z&\-]{2,15}\b", r"\bwhat do you think (of|about)\b"],
+     "steps": [{"tool": "stock_view", "args": {"symbol": "{symbol}"}}]},
+    {"id": "last_trade", "title": "Last trade review", "description": "Why the most recent trade ended the way it did.",
+     "triggers": [r"\b(last|latest|previous|recent) trade\b", r"\bwhy did (it|that|the last (one|trade)|we|i) (lose|lost|win|won|exit|stop|close)\w*", r"\bwhat happened (to|with) (the|that|my) (last )?trade\b"],
+     "steps": [{"tool": "last_trade"}, {"tool": "pnl_today"}]},
 ]
 
 
@@ -80,7 +92,16 @@ def extract_params(text: str, defaults: Dict[str, Any]) -> Dict[str, Any]:
             out["direction"] = "DOWN"
         elif re.search(r"\b(BULLISH|UP)\b", u) or buy:
             out["direction"] = "UP"
+    if "symbol" in out:
+        m = re.search(r"\b(?:of|on|for|about|analy[sz]e|view|price)\s+(?:the\s+)?([A-Za-z&\-]{2,15})\b", text)
+        words = [w for w in re.findall(r"[A-Za-z&\-]{2,15}", text) if w.upper() not in _NOT_SYMBOL]
+        cand = (m.group(1).upper() if m and m.group(1).upper() not in _NOT_SYMBOL else (words[-1].upper() if words else ""))
+        out["symbol"] = cand
     return out
+
+
+_NOT_SYMBOL = {"THE", "OF", "ON", "FOR", "ABOUT", "WHAT", "HOW", "IS", "DOING", "LOOKING", "PRICE", "VIEW", "ANALYSE", "ANALYZE", "ANALYSIS", "OUTLOOK", "CALL", "DO", "YOU", "THINK",
+               "STOCK", "SHARE", "AND", "TODAY", "NOW", "PLEASE", "ME", "MY", "A", "AN", "IT", "TELL", "GIVE", "SHOW"}
 
 
 def match(text: str, playbooks: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:

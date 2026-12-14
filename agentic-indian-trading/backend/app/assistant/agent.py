@@ -22,6 +22,8 @@ TOPIC = re.compile(r"nifty|sensex|bank|stock|share|option|future|call|put|trade|
 class AssistantAgent:
     def __init__(self, ctx: Dict[str, Callable], llm: Any = None, playbook_dir: Optional[Path] = None):
         self.ctx, self.llm, self.dir = ctx, llm, playbook_dir
+        self.last: Optional[Dict[str, Any]] = None          # last playbook + params: lets "and banknifty?" mean "the same thing for BANKNIFTY"
+        self.turns: List[tuple] = []                         # recent (question, answer) pairs shown to the LLM so follow-ups make sense
 
     def playbooks(self) -> List[Dict[str, Any]]:
         return PB.load(self.dir)
@@ -45,19 +47,49 @@ class AssistantAgent:
                 continue
         return "\n".join(parts)[:3500]
 
+    FOLLOW = re.compile(r"^\s*(and|what about|how about|same (for|with)|also|now|then|try|ok(ay)?,?\s+(and|what about))\b|\b(too|instead|as well)\??\s*$", re.I)
+
+    def _remember(self, q: str, out: Dict[str, Any]) -> Dict[str, Any]:
+        self.turns = (self.turns + [(q[:300], (out.get("reply") or "")[:500])])[-6:]
+        if out.get("playbook"):
+            self.last = {"id": out["playbook"], "params": out.get("params") or {}}
+        return out
+
+    def _follow_up(self, text: str) -> Optional[Dict[str, Any]]:
+        """A short follow-up ("and banknifty?", "what about the put?") re-runs the previous playbook with the changed parameters."""
+        if not self.last or len(text.split()) > 8 or not self.FOLLOW.search(text):
+            return None
+        pb = next((p for p in self.playbooks() if p["id"] == self.last["id"]), None)
+        if pb is None or not pb.get("params"):
+            return None
+        new = PB.extract_params(text, pb["params"])
+        merged = dict(self.last["params"])
+        for k, v in new.items():
+            if v and v != pb["params"].get(k):          # only what the follow-up actually changed
+                merged[k] = v
+        if "direction" in merged and re.search(r"\b(put|short|bearish|down)\b", text, re.I) and "direction" not in new:
+            merged["direction"] = "DOWN"
+        return {"ok": True, **PB.run(pb, self.ctx, merged)}
+
     def handle(self, text: str) -> Optional[Dict[str, Any]]:
         pbs = self.playbooks()
         pb = PB.match(text, pbs)
+        names_index = bool(re.search(r"nifty|sensex", text, re.I))
+        if pb is None or (names_index and self.last and "index" in (self.last["params"] or {}) and pb["id"] == "stock_view"):
+            fu = self._follow_up(text)
+            if fu:
+                return self._remember(text, fu)
         if pb:
-            return {"ok": True, **PB.run(pb, self.ctx, PB.extract_params(text, pb.get("params") or {}))}
+            return self._remember(text, {"ok": True, **PB.run(pb, self.ctx, PB.extract_params(text, pb.get("params") or {}))})
         complete = getattr(self.llm, "complete", None)
         if complete and TOPIC.search(text):              # off-topic chatter is not sent to the model
+            hist = "".join(f"User: {q}\nAssistant: {a}\n" for q, a in self.turns[-4:])
             try:
-                ans = complete(f"Context:\n{self._context_blob()}\n\nQuestion: {text}", system=SYSTEM, max_tokens=300)
+                ans = complete(f"Context:\n{self._context_blob()}\n\n" + (f"Conversation so far:\n{hist}\n" if hist else "") + f"Question: {text}", system=SYSTEM, max_tokens=300)
             except Exception:
                 ans = None
             if ans:
-                return {"ok": True, "playbook": None, "title": "Answer", "sections": [], "speech": ans[:420], "reply": ans.strip(), "source": "llm"}
+                return self._remember(text, {"ok": True, "playbook": None, "title": "Answer", "sections": [], "speech": ans[:420], "reply": ans.strip(), "source": "llm"})
         return None
 
     def fallback_reply(self) -> str:
