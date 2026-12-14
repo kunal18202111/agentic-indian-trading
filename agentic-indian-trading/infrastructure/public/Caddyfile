@@ -1,0 +1,25 @@
+# Public entry point: one origin for the UI, /api and /ws, behind a login. Cloudflare terminates HTTPS in front of this.
+# Run: PUBLIC_USER=... PUBLIC_HASH=<caddy hash-password> caddy run --config infrastructure/public/Caddyfile
+{
+	admin off
+	auto_https off
+}
+:8080 {
+	bind 127.0.0.1
+	basic_auth {
+		{$PUBLIC_USER} {$PUBLIC_HASH}
+	}
+	# never public: raw metrics and the auto-generated API docs
+	@blocked path /metrics /metrics/* /docs /docs/* /openapi.json /redoc
+	respond @blocked 404
+	@api path /api/* /ws
+	reverse_proxy @api 127.0.0.1:8000
+	reverse_proxy 127.0.0.1:3000
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		-Server
+	}
+}

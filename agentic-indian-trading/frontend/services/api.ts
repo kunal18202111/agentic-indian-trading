@@ -1,5 +1,9 @@
-export const API = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
-export const WS = API.replace(/^http/, "ws") + "/ws";
+// On localhost the browser talks to the API directly. On any other host (a public tunnel / reverse proxy) the page and the API share ONE origin:
+// the proxy routes /api and /ws to the backend, so there is nothing to bake in and no CORS.
+const onLocalhost = typeof window === "undefined" || ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
+export const API = onLocalhost ? (process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000") : "";
+export const WS = onLocalhost ? API.replace(/^http/, "ws") + "/ws"
+  : `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}/ws`;
 
 type PinAsker = (why: string) => Promise<string | null>;
 let pinAsker: PinAsker | null = null;

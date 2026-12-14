@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useApi } from "@/hooks/useApi";
-import { send } from "@/services/api";
+import { API, send } from "@/services/api";
 import { Badge, Card, Err, Page } from "@/components/ui";
 
 const MODES = ["RESEARCH", "PAPER", "LIVE_MONITORING", "LIVE_AUTONOMOUS"];
@@ -12,7 +12,7 @@ export default function Broker() {
   const m = useApi("/api/mode", 4000);
   const [msg, setMsg] = useState(""); const [note, setNote] = useState<Record<string, string>>({}); const [phrase, setPhrase] = useState("");
   const run = async (fn: () => Promise<any>) => { try { setMsg(JSON.stringify(await fn())); } catch (e: any) { setMsg("Refused: " + e.message); } b.reload(); g.reload(); c.reload(); m.reload(); };
-  const login = async () => { try { const r = await (await fetch(process.env.NEXT_PUBLIC_API_URL + "/api/broker/zerodha/login-url")).json(); if (r.url) window.open(r.url, "_blank"); else setMsg(r.detail); } catch (e: any) { setMsg(e.message); } };
+  const login = async () => { try { const r = await (await fetch(API + "/api/broker/zerodha/login-url")).json(); if (r.url) window.open(r.url, "_blank"); else setMsg(r.detail); } catch (e: any) { setMsg(e.message); } };
   return (
     <Page title="Broker & Live Gate" sub="Zerodha official login only. LIVE_AUTONOMOUS stays locked until every check below passes and you type the confirmation phrase.">
       <Err error={b.error} />
