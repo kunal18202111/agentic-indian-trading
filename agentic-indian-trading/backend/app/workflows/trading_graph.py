@@ -9,6 +9,8 @@ from langgraph.graph import END, StateGraph
 
 log = logging.getLogger("trading_graph")
 
+from ..intel.extract import is_noise_title
+
 
 class CycleState(TypedDict, total=False):
     now: Any
@@ -62,6 +64,9 @@ def build_graph(sys):                 # sys: TradingSystem (agents + services)
                 for it in (v.get("items") or []):
                     key = (sym, it.get("title"))
                     if not it.get("title") or key in sys._seen_news:
+                        continue
+                    if int(it.get("tier", 3)) > 1 and is_noise_title(it["title"]):
+                        sys._seen_news.add(key)
                         continue
                     sys._seen_news.add(key)
                     ex = sys.extractor_llm if (sys.extractor_llm is not None and llm_budget > 0) else sys.extractor_rules

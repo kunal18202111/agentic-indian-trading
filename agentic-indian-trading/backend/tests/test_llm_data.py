@@ -71,3 +71,14 @@ def test_event_guard_is_wired_and_flags_a_severe_headline_through_the_graph(tmp_
     g.add(ex.extract("ABC", "SEBI has passed an interim order restraining the company and its promoters from accessing the securities market pending investigation.", 1, date.today()), date.today())
     out = g.overlay({"ABC": {"ok": True, "risk": "NONE", "sentiment": 0}}, date.today())
     assert out["ABC"]["risk"] == "HIGH"
+
+
+def test_price_pages_and_listicles_are_filtered_but_real_news_is_not():
+    from app.intel.extract import is_noise_title as n
+    for t in ["ICICI Bank Share Price, ICICI Bank Stock Price, ICICI Bank Ltd. Stock Quote - scanx.trade",
+              "SBIN Share Price Today - State Bank of India on NSE/BSE", "Stocks to watch: Sun Pharma, BHEL, NTPC Green Energy",
+              "Ambuja Cements Ltd. Share Price Today - Stock Price Live"]:
+        assert n(t), t
+    for t in ["SEBI bars promoter of XYZ in fraud case", "Biocon revises preferential issue price to Rs 376.41 per share",
+              "Resignation of the Statutory Auditor of the Company", "TCS Q2 results: net profit rises 8%"]:
+        assert not n(t), t
