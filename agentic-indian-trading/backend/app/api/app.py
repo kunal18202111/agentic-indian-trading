@@ -55,6 +55,10 @@ class OptReq(BaseModel):
     note: str = ""
 
 
+class ChatReq(BaseModel):
+    text: str
+
+
 class ModeReq(BaseModel):
     mode: str
     confirm: Optional[str] = None
@@ -728,6 +732,50 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
             system.pm.positions.pop(symbol.upper(), None)
             system.pm._save()
         return {"sold": ok}
+
+    @app.post("/api/chat", dependencies=[Depends(owner)])
+    def chat(req: ChatReq):
+        """Chat/voice assistant. Deterministic command parsing (chat_intent.parse), then the SAME guarded handlers the
+        dashboard buttons use: PAPER only, kill switch, risk limits, owner PIN. Never touches live mode or the kill switch."""
+        from ..chat_intent import parse
+        it = parse(req.text)
+        kind = it["intent"]
+        def fail(e: HTTPException):
+            return {"ok": False, "intent": kind, "reply": f"Not done: {e.detail}"}
+        try:
+            if kind == "help":
+                return {"ok": True, "intent": kind, "reply": "Try: \"take a trade in options\", \"buy NIFTY call\", \"buy BANKNIFTY put 52000\", "
+                        "\"buy 10 RELIANCE\", \"sell RELIANCE\", \"close options\", \"show positions\". Paper mode only; every risk limit still applies."}
+            if kind == "unsupported":
+                return {"ok": False, "intent": kind, "reply": it["why"]}
+            if kind == "status":
+                st = system.status()
+                snap = options.snapshot()
+                ops = snap.get("positions") or []
+                return {"ok": True, "intent": kind, "reply": f"Mode {st['mode']}. Equity Rs {st['equity']:,.0f}, today {st['today_pnl']:+,.0f}. "
+                        f"{st['open_positions']} equity position(s): {', '.join(system.pm.positions) or 'none'}. {len(ops)} option position(s)."}
+            if kind == "sell":
+                r = paper_sell(it["symbol"])
+                return {"ok": bool(r["sold"]), "intent": kind, "reply": f"Sold {it['symbol']}." if r["sold"] else f"Could not sell {it['symbol']}."}
+            if kind == "flatten_options":
+                n = options.flatten(datetime.now(IST))
+                return {"ok": True, "intent": kind, "reply": f"Closed {n} paper option position(s)."}
+            if kind == "equity_buy":
+                r = demo_buy(DemoReq(symbol=it["symbol"], qty=it["qty"], note="chat command"))
+                return {"ok": r["filled"] > 0, "intent": kind, "reply": f"{r['status']}: bought {r['filled']} {it['symbol']} @ {r['avg_price']} "
+                        f"(stop {r['stop']}, target {r['target']}). {r['message'] or ''}".strip()}
+            if kind == "options_trade":
+                k, why = it["kind"], ""
+                if k is None:      # no direction said: follow today's index move (disclosed; this is not an edge)
+                    nm = {"NIFTY": "NIFTY 50", "BANKNIFTY": "BANK NIFTY", "SENSEX": "SENSEX"}.get(it["index"], "NIFTY 50")
+                    sn = glive.index_snaps([nm]).get(nm)
+                    k = "CE" if (sn is None or (sn.change_pct or 0) >= 0) else "PE"
+                    why = f" You gave no direction, so I followed today's {it['index']} move ({'up' if k == 'CE' else 'down'}); that is a simple rule, not a proven edge."
+                r = options_manual(OptReq(index=it["index"], kind=k, strike=it["strike"], note="chat command"))
+                return {"ok": True, "intent": kind, "reply": f"Paper option trade taken: {it['index']} {k}.{why}", "detail": r}
+        except HTTPException as e:
+            return fail(e)
+        return {"ok": False, "intent": "unknown", "reply": "I didn't understand that, so I did nothing. Say \"help\" for examples."}
 
     @app.get("/api/signals")
     def signals(limit: int = Query(100, le=500)):

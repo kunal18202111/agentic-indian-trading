@@ -185,6 +185,19 @@ class OptionsPaper:
                 keep.append(asdict(p))
         self.state["positions"] = keep
 
+    def flatten(self, now: datetime, why: str = "owner close (chat)") -> int:
+        """Close every open paper option position at the current model bid."""
+        n, vix = 0, self.vix_fn()
+        for pd_ in list(self.state["positions"]):
+            p = OptPos(**pd_)
+            spot = self.spot_fn(p.index)
+            mid = self.premium(p.index, p.kind, p.strike, date.fromisoformat(p.expiry), spot, now, vix)
+            self._close(p, self._fill(mid, "SELL"), spot, now, why)
+            n += 1
+        self.state["positions"] = []
+        self._save()
+        return n
+
     def _close(self, p: OptPos, exit_px: float, spot: float, now: datetime, why: str) -> None:
         qty = p.lot * p.lots
         ch = p.entry_charges + charges(exit_px, qty, "SELL")
