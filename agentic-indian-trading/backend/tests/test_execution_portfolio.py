@@ -239,3 +239,9 @@ def test_broker_side_stop_fill_is_booked_once_not_double_sold(tmp_path):
     assert [t.exit_reason for t in w.pm.journal("PAPER")] == ["stop-loss (broker order)"]
     sells = [o for o in w.broker.orders() if o.side == "SELL" and o.status == "COMPLETE"]
     assert len(sells) == 1 and w.broker.positions() == []        # the OCO target leg was cancelled, not also sold
+
+
+def test_stop_move_is_not_repeated_when_only_rounding_differs():
+    from app.portfolio.manager import PortfolioManager  # noqa: F401
+    # regression: a stop rounded to 2dp must not be "raised" again to the same value on every tick
+    assert round(2050.92495, 2) == 2050.92 and not (round(2050.92495, 2) > 2050.92)

@@ -204,7 +204,8 @@ class PortfolioManager:
             if d.exit:
                 if self._do_exit(pos, d.reason, now):
                     events.append(f"{sym}: exited ({d.reason})")
-            elif d.new_stop and ((d.new_stop < pos.stop) if pos.short else (d.new_stop > pos.stop)):
+            elif d.new_stop and ((round(d.new_stop, 2) < pos.stop) if pos.short else (round(d.new_stop, 2) > pos.stop)):
+                # compare at the stored (2-decimal) precision, or a rounded-down stop looks "raisable" every tick
                 pos.stop = round(d.new_stop, 2)
                 if pos.stop_order_id and self.get_broker() is not None:
                     pos.stop_order_id = self.exec.move_stop(pos)
