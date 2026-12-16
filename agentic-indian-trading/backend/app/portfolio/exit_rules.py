@@ -32,6 +32,8 @@ def evaluate_exit(pos: Position, price: float, now: datetime, cfg: TradingConfig
     if price >= pos.target:
         return ExitDecision(True, "target")
 
+    if cfg.target_stop_only:
+        return ExitDecision(False)
     new_stop = pos.stop
     r = pos.r
     if r > 0:
@@ -57,6 +59,8 @@ def _evaluate_short(pos: Position, price: float, now: datetime, cfg: TradingConf
         return ExitDecision(True, "stop-loss" if pos.stop > pos.entry else "trailing-stop")
     if price <= pos.target:
         return ExitDecision(True, "target")
+    if cfg.target_stop_only:
+        return ExitDecision(False)
     new_stop = pos.stop
     r = pos.r
     if r > 0:

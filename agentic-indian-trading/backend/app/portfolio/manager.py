@@ -185,7 +185,8 @@ class PortfolioManager:
                     so = None
                 if so is not None and so.status == "COMPLETE" and so.filled_qty > 0:
                     hit_target = (so.avg_price <= pos.target) if pos.short else (so.avg_price >= pos.target)
-                    why = "target (broker order)" if hit_target else "stop-loss (broker order)"
+                    moved = (pos.stop >= pos.entry) if not pos.short else (pos.stop <= pos.entry)
+                    why = "target (broker order)" if hit_target else ("trailing/breakeven stop (broker order)" if moved else "stop-loss (broker order)")
                     self._close(pos, so.avg_price, so.filled_qty, why, now)
                     events.append(f"{sym}: {why} executed at {so.avg_price:.2f}")
                     continue

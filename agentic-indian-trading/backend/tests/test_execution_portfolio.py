@@ -117,6 +117,7 @@ def test_partial_fill_cancels_remainder(tmp_path):
 
 def test_stop_loss_exit_and_trailing_breakeven(tmp_path):
     w = World(tmp_path)
+    w.cfg.update({"target_stop_only": False})                 # legacy trailing behaviour, behind the flag
     p = w.proposal(); r = w.exec.enter(p, RiskDecision(True, 10), None)
     pos = w.pm.open_position(p, r.filled_qty, r.avg_price, NOW)
     w.px["TCS"] = 506.0
@@ -245,3 +246,14 @@ def test_stop_move_is_not_repeated_when_only_rounding_differs():
     from app.portfolio.manager import PortfolioManager  # noqa: F401
     # regression: a stop rounded to 2dp must not be "raised" again to the same value on every tick
     assert round(2050.92495, 2) == 2050.92 and not (round(2050.92495, 2) > 2050.92)
+
+
+def test_default_exit_rules_never_move_the_stop(tmp_path):
+    """Owner rule: a stock trade ends only at its original target or stop-loss (or the square-off)."""
+    w = World(tmp_path)
+    p = w.proposal(); r = w.exec.enter(p, RiskDecision(True, 10), None)
+    pos = w.pm.open_position(p, r.filled_qty, r.avg_price, NOW)
+    stop0 = pos.stop
+    w.px["TCS"] = 506.0
+    ev = w.pm.monitor({"TCS": Quote("TCS", 506.0, NOW, source="test")}, NOW)     # +1.2R: used to move the stop to breakeven
+    assert pos.stop == stop0 and not any("stop raised" in e for e in ev) and w.pm.positions

@@ -1,3 +1,4 @@
 {
-  "tests/test_options.py::test_enter_then_exit_on_stop_and_never_exceed_limits": true
+  "tests/test_options.py::test_enter_then_exit_on_stop_and_never_exceed_limits": true,
+  "tests/test_autopilot.py::test_kill_with_flatten_also_reports_options_flatten": true
 }

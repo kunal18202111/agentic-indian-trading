@@ -48,11 +48,13 @@ def test_short_stop_buys_back_when_price_rises():
 def test_short_position_math_and_exit_rules():
     p = Position("X", "breakdown_short", 10, 100.0, 101.0, 98.0, NOW, 101.0, side="SHORT", last_price=99.0, high_water=100.0)
     assert p.unrealised() == 10.0 and p.r == 1.0
-    cfg = TradingConfig()
+    cfg = TradingConfig(target_stop_only=False)               # the legacy trailing rules, still available behind the flag
     assert evaluate_exit(p, 97.9, NOW, cfg).reason == "target"
     assert evaluate_exit(p, 101.1, NOW, cfg).reason == "stop-loss"
     d = evaluate_exit(p, 98.9, NOW, cfg)                      # +1.1R in favour -> stop moves down to breakeven
     assert not d.exit and d.new_stop == 100.0
+    d = evaluate_exit(p, 98.9, NOW, TradingConfig())          # default: the stop never moves
+    assert not d.exit and d.new_stop is None
 
 
 def test_risk_engine_sizes_and_validates_shorts():

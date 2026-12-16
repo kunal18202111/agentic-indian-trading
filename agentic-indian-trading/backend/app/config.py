@@ -94,6 +94,7 @@ class TradingConfig(BaseModel):
     require_fundamental_check: bool = False                    # veto loss-making companies (soft-fails when data is missing)
     min_stop_pct: float = Field(0.0, ge=0.0, le=1.5)          # widen stops tighter than this % of price (tiny stops lose to costs)
     min_target_rr: float = Field(2.0, ge=1.0, le=5.0)         # minimum target as a multiple of risk
+    target_stop_only: bool = True                             # owner rule: a stock trade ends ONLY at its original target or stop-loss (or the 15:10 intraday square-off); no breakeven / trailing stop, no early momentum or volatility exit
     momentum_reversal_exit: bool = True                       # early exit when price slips under VWAP with EMA9<EMA20
     # --- AI analyst (local open-source LLM). It can only veto or shrink a rules-generated trade; it never creates or enlarges one ---
     llm_mode: str = "shadow"                                  # off | shadow (record only, no effect) | gate (REJECT blocks, REDUCE shrinks)
