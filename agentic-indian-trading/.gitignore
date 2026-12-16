@@ -13,3 +13,10 @@ backend/.env
 research/reports/*.json
 .DS_Store
 !backend/app/data/
+
+# autopilot runtime state
+research/reports/.autopilot_day
+research/reports/.eod_sent
+research/reports/.restart_backend
+research/reports/launchd.out
+research/reports/launchd.err
