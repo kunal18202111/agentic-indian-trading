@@ -387,12 +387,21 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
     import threading as _th
     _th.Thread(target=research_warm, daemon=True).start()
 
+    desk_state = {"tried": datetime.min.replace(tzinfo=IST)}
+
     def desk_tick():
         from ..trading.runner import market_open
         now = datetime.now(IST)
-        if now.weekday() >= 5 or not (9 <= now.hour < 16):
-            return
         last = desk.plan.get("as_of")
+        if not last:                    # nothing built yet (restart, weekend, evening): build the last-session plan once so Desk/Research/Recommendations are never blank
+            if (now - desk_state["tried"]).total_seconds() < 600:
+                return
+            desk_state["tried"] = now
+            desk.refresh(now)
+            research_warm()
+            return
+        if now.weekday() >= 5 or not ((8, 30) <= (now.hour, now.minute) < (16, 0)):
+            return
         boundary = now.replace(minute=now.minute - now.minute % 5, second=0, microsecond=0)
         if last and datetime.fromisoformat(last) >= boundary:
             return

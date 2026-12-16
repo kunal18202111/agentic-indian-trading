@@ -87,7 +87,7 @@ watchdog)
     log "restart requested"
     pkill -f "uvicorn app.main:app" 2>/dev/null; sleep 4
     if start_backend; then
-      t=$(hhmm); trading_day && [ "$t" -ge 900 ] && [ "$t" -lt 1505 ] && paper_if_clear
+      t=$(hhmm); trading_day && [ "$t" -ge 840 ] && [ "$t" -lt 1505 ] && paper_if_clear
       tg "Backend restarted with the latest code at $(date +%H:%M). Mode: $(curl -s -m 5 "$API/api/status" | jfield 'd.get("mode")'). Send /status to test."
     else
       tg "Requested backend restart FAILED - see research/reports/backend.log"

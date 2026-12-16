@@ -6,9 +6,13 @@ import { CandleChart } from "@/components/CandleChart";
 
 export default function Research() {
   const r = useApi("/api/research", 15000);
+  const desk = useApi<any>("/api/desk", 30000);
   const sig = useApi("/api/signals?limit=20", 15000);
   const [sym, setSym] = useState<string>("");
-  const cur = sym || r.data?.candidates?.[0] || "RELIANCE";
+  const noScan = !r.data?.as_of;                                                       // no decision cycle has run yet (before 09:15, evening, after a restart)
+  const ideas: string[] = (desk.data?.stocks ?? []).map((x: any) => x.symbol).filter(Boolean);
+  const cands: string[] = r.data?.candidates?.length ? r.data.candidates : ideas;
+  const cur = sym || cands[0] || "RELIANCE";
   const [tf, setTf] = useState<string>("5m");
   const chart = useApi(`/api/candles/${cur}?interval=${tf}`, 20000);
   const tech = r.data?.technical?.[cur], news = r.data?.news?.[cur];
@@ -16,7 +20,10 @@ export default function Research() {
   return (
     <Page title="AI Stock Research" sub={`Top candidates from the scanner · as of ${r.data?.as_of ?? "no cycle yet"} · data: ${r.data?.data_source ?? "?"}`}>
       <Err error={r.error} />
-      <div className="flex flex-wrap gap-2">{(r.data?.candidates ?? []).map((s: string) => (
+      {noScan && <div className="rounded-lg border border-amber-700/60 bg-amber-950/30 px-3 py-2 text-sm text-amber-200">
+        The scanner has not run yet today: it runs every 5 minutes from 09:15 while the market is open, so technical analysis, news evidence and rejections fill in then.
+        {ideas.length ? " Until then the buttons below are the trading desk's stock ideas from the last session, and the chart is live." : ""}</div>}
+      <div className="flex flex-wrap gap-2">{cands.map((s: string) => (
         <button key={s} onClick={() => setSym(s)} className={`btn ${s === cur ? "bg-slate-700" : ""}`}>{s}{signalFor(s) ? " ●" : ""}</button>))}
         <input className="input w-28" placeholder="any symbol" onKeyDown={(e) => e.key === "Enter" && setSym((e.target as HTMLInputElement).value.toUpperCase())} /></div>
       <Card title={`${cur} · ${tf}`} right={<span className="flex items-center gap-2 text-xs text-slate-500">
