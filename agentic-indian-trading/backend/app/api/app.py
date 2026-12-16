@@ -883,9 +883,25 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
         return {**(radar_state["result"] or {"scanned": 0, "breakout_up": [], "breakdown": [], "near": []}),
                 "error": radar_state["error"], "feeding_trading_scan": system.extra_symbols}
 
+    def block_manual_buys() -> None:
+        """While autopilot is running today (its 08:40 start wrote today's date), hand-placed BUYS are refused: they bypass the indicator
+        strategies and the research gate, and the paper journal showed they were the losing trades. Sells/closes stay open (they reduce risk).
+        Override: MANUAL_BUYS_ALLOWED=true in .env."""
+        if getattr(settings, "manual_buys_allowed", False):
+            return
+        from ..config import ROOT as _R
+        try:
+            day = (_R / "research" / "reports" / ".autopilot_day").read_text().strip()
+        except OSError:
+            return
+        if day == datetime.now(IST).date().isoformat():
+            raise HTTPException(423, "Manual buys are disabled while autopilot is running: the system trades by its own indicator rules. "
+                                     "Sells and closes still work. To allow manual buys, set MANUAL_BUYS_ALLOWED=true in .env and restart.")
+
     @app.post("/api/options/manual", dependencies=[Depends(owner)])
     def options_manual(req: OptReq):
         """Owner-requested PAPER option entry (model-priced). Skips the 3-scan wait but keeps every risk limit."""
+        block_manual_buys()
         if system.modes.mode != "PAPER":
             raise HTTPException(409, "manual option trades are PAPER mode only")
         if system.kill.engaged:
@@ -962,6 +978,7 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
 
     @app.post("/api/fno/strategy/place", dependencies=[Depends(owner)])
     def fno_place(req: StratReq):
+        block_manual_buys()
         if system.modes.mode != "PAPER":
             raise HTTPException(409, "strategies are PAPER mode only")
         if system.kill.engaged:
@@ -1051,6 +1068,7 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
     def demo_buy(req: DemoReq):
         """Buy via the normal execution path (mode gate, kill switch, paper broker). PAPER mode only. Strategy 'manual_demo'
         is excluded from the paper-validation statistics."""
+        block_manual_buys()
         from ..trading.types import RawSignal, RiskDecision, TradeProposal
         if system.modes.mode != "PAPER":
             raise HTTPException(409, "demo trades are PAPER mode only")

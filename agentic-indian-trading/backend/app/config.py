@@ -65,6 +65,7 @@ class Settings(BaseSettings):
     telegram_bot_token: Optional[str] = None
     telegram_chat_id: Optional[str] = None
     log_level: str = "INFO"
+    manual_buys_allowed: bool = False                      # MANUAL_BUYS_ALLOWED=true lets hand-placed buys through while autopilot is running
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
 

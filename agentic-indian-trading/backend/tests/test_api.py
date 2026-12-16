@@ -103,3 +103,21 @@ def test_candles_endpoint(client):
     r = client.get("/api/candles/TCS?bars=20").json()
     assert len(r["bars"]) == 20 and r["simulated"] is True and r["bars"][0]["vwap"] is not None
     assert client.get("/api/candles/NOPE").status_code == 404
+
+
+def test_manual_buys_are_locked_while_autopilot_runs(client, monkeypatch):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from app import config
+    marker = config.ROOT / "research" / "reports" / ".autopilot_day"
+    old = marker.read_text() if marker.exists() else None
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        marker.write_text(datetime.now(ZoneInfo("Asia/Kolkata")).date().isoformat())
+        for path, body in (("/api/paper/demo-buy", {"symbol": "TCS", "qty": 1}), ("/api/options/manual", {"index": "NIFTY", "kind": "CE"})):
+            r = client.post(path, json=body, headers=PIN)
+            assert r.status_code == 423 and "disabled while autopilot" in r.json()["detail"], (path, r.status_code, r.text)
+        marker.write_text("2000-01-01")                       # an old marker = autopilot not running today: lock is off
+        assert client.post("/api/paper/demo-buy", json={"symbol": "TCS", "qty": 1}, headers=PIN).status_code != 423
+    finally:
+        marker.write_text(old) if old is not None else marker.unlink(missing_ok=True)
