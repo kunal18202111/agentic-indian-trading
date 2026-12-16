@@ -10,7 +10,7 @@ from typing import Callable, Optional
 import pandas as pd
 
 log = logging.getLogger("yahoo_daily")
-INDEX_TICKERS = {"NIFTY 50": "^NSEI", "BANK NIFTY": "^NSEBANK", "INDIA VIX": "^INDIAVIX", "SENSEX": "^BSESN"}
+INDEX_TICKERS = {"NIFTY 50": "^NSEI", "BANK NIFTY": "^NSEBANK", "INDIA VIX": "^INDIAVIX", "SENSEX": "^BSESN", "NIFTY FIN SERVICE": "NIFTY_FIN_SERVICE.NS"}
 
 
 # NSE symbols Yahoo lists under a new name (LTIMindtree became "LTM Limited")

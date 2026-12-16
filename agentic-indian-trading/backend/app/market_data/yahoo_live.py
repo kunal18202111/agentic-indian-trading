@@ -28,7 +28,7 @@ log = logging.getLogger("yahoo_live")
 IST = ZoneInfo("Asia/Kolkata")
 
 INDEX_TICKERS = {
-    "NIFTY 50": "^NSEI", "BANK NIFTY": "^NSEBANK", "INDIA VIX": "^INDIAVIX", "SENSEX": "^BSESN",
+    "NIFTY 50": "^NSEI", "BANK NIFTY": "^NSEBANK", "INDIA VIX": "^INDIAVIX", "SENSEX": "^BSESN", "NIFTY FIN SERVICE": "NIFTY_FIN_SERVICE.NS",
     "NIFTY IT": "^CNXIT", "NIFTY AUTO": "^CNXAUTO", "NIFTY PHARMA": "^CNXPHARMA", "NIFTY FMCG": "^CNXFMCG", "NIFTY METAL": "^CNXMETAL",
 }
 # interval -> (yahoo interval, longest lookback in days Yahoo serves for it)

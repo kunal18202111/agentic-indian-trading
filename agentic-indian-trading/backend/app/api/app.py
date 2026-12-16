@@ -234,7 +234,7 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
             return hit[1]
         v = fn(); _ocache[key] = (time.time(), v); return v
 
-    OPT_IDX = {"NIFTY": "NIFTY 50", "BANKNIFTY": "BANK NIFTY"}
+    OPT_IDX = {n: sp["index"] for n, sp in OPT_SPECS.items()}
 
     def opt_bars(name: str):
         return _y("bars" + name, 20, lambda: system.md.index_candles(OPT_IDX[name], "5m", 5))
@@ -349,7 +349,7 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
 
     def research_warm():
         # keep the dossier sources warm so the pre-trade check is instant when an entry is requested
-        for ix in ("NIFTY", "BANKNIFTY"):
+        for ix in OPT_SPECS:
             try:
                 research_dossier(ix, datetime.now(IST))
             except Exception:
@@ -939,7 +939,7 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
         from ..desk import recommend as _rec
         now = datetime.now(IST)
         calls = []
-        for idx in ("NIFTY", "BANKNIFTY"):
+        for idx in OPT_SPECS:
             d = research_dossier(idx, now)
             st = {}
             for lab, direction, inst in (("bullish", "UP", "long_premium"), ("bearish", "DOWN", "long_premium"), ("range-bound", "NEUTRAL", "short_premium")):
@@ -959,8 +959,8 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
     @app.get("/api/fno/chain")
     def fno_chain(index: str = "NIFTY", strikes: int = Query(10, ge=3, le=25)):
         """Model option chain + futures fair value + IV percentile. Read-only. (No OI/PCR/max pain: needs a licensed exchange feed.)"""
-        if index.upper() not in ("NIFTY", "BANKNIFTY"):
-            raise HTTPException(422, "index must be NIFTY or BANKNIFTY")
+        if index.upper() not in OPT_SPECS:
+            raise HTTPException(422, "index must be one of " + ", ".join(OPT_SPECS))
         return options.chain(index.upper(), datetime.now(IST), strikes)
 
     @app.get("/api/fno/presets")

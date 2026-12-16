@@ -135,7 +135,7 @@ class TradingConfig(BaseModel):
         "BAJFINANCE", "HCLTECH", "WIPRO"])
 
     # --- index options (paper only, model priced). One config source: these used to live in a private dict in options/paper.py ---
-    opt_enabled_indices: List[str] = Field(default_factory=lambda: ["NIFTY", "BANKNIFTY"])
+    opt_enabled_indices: List[str] = Field(default_factory=lambda: ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY"])
     opt_observe_cycles: int = Field(2, ge=1)
     opt_stop_pct: float = Field(25.0, gt=0, lt=100)
     opt_target_pct: float = Field(50.0, gt=0)

@@ -30,9 +30,12 @@ _lock = threading.Lock()
 
 # name -> index name, lot size, strike step, expiry weekday (0=Mon), weekly?, IV multiplier vs India VIX
 SPECS = {"NIFTY": {"index": "NIFTY 50", "lot": 65, "step": 50, "expiry_weekday": 1, "weekly": True, "iv_mult": 1.0},
-         "BANKNIFTY": {"index": "BANK NIFTY", "lot": 30, "step": 100, "expiry_weekday": 1, "weekly": False, "iv_mult": 1.15}}
+         "BANKNIFTY": {"index": "BANK NIFTY", "lot": 30, "step": 100, "expiry_weekday": 1, "weekly": False, "iv_mult": 1.15},
+         # paper-only specs; lot sizes / expiry days are modelling assumptions (exchanges revise them), never used for live orders
+         "SENSEX": {"index": "SENSEX", "lot": 20, "step": 100, "expiry_weekday": 3, "weekly": True, "iv_mult": 1.0},
+         "FINNIFTY": {"index": "NIFTY FIN SERVICE", "lot": 60, "step": 50, "expiry_weekday": 1, "weekly": False, "iv_mult": 1.1}}
 RISK_FREE = 0.065
-DEFAULTS = {"enabled_indices": ["NIFTY", "BANKNIFTY"], "observe_cycles": 2, "stop_pct": 25.0, "target_pct": 50.0,
+DEFAULTS = {"enabled_indices": ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY"], "observe_cycles": 2, "stop_pct": 25.0, "target_pct": 50.0,
             "max_loss_rs": 3500.0, "max_trades_per_day": 6, "daily_loss_rs": 7000.0,
             "entry_after": "09:45", "entry_before": "14:00", "square_off": "15:10", "half_spread_pct": 0.6, "min_half_spread": 0.30,
             "capital_rs": 200000.0, "max_open": 2, "max_lots": 4, "max_margin_pct": 80.0, "margin_pct": 9.0,
@@ -321,7 +324,7 @@ class OptionsPaper:
         """Price the contract, size it by risk, check margin, and attach the analysis. Returns {ok, pos|why, analysis}. Does not mutate state."""
         c = self.cfg
         if name not in SPECS or kind not in ("CE", "PE") or side not in ("BUY", "SELL"):
-            return {"ok": False, "why": "index must be NIFTY/BANKNIFTY, kind CE/PE, side BUY/SELL"}
+            return {"ok": False, "why": "index must be one of " + "/".join(SPECS) + ", kind CE/PE, side BUY/SELL"}
         sp = SPECS[name]; spot = self.spot_fn(name); vix = self.vix_fn()
         k = float(strike) if strike else round(spot / sp["step"]) * sp["step"]
         exp = next_expiry(now.date(), sp["expiry_weekday"], sp["weekly"])
@@ -462,7 +465,7 @@ class OptionsPaper:
             d = self.state["day"]
             if d["date"] != now.date().isoformat():
                 d.update({"date": now.date().isoformat(), "trades": 0, "pnl": 0.0})
-            why = self._gates(name, now, True) if name in SPECS else "index must be NIFTY/BANKNIFTY"
+            why = self._gates(name, now, True) if name in SPECS else "unsupported index"
             if why:
                 return {"ok": False, "why": why}
             r = self.build(name, kind, strike, side, lots, now, f"MANUAL (owner-requested, skips the observation wait): {note}")
