@@ -59,3 +59,7 @@ def test_options_engine_obeys_the_review(tmp_path, monkeypatch):
     o._maybe_enter("NIFTY", {"dir": "DOWN", "lines": ["x"]}, now)
     assert calls == [("NIFTY", "DOWN")] and not o.state["positions"]
     assert any("hand review" in l for l in o.log)
+
+
+def test_poor_reward_to_risk_blocks_an_otherwise_good_chart():
+    assert "Reward : risk" in hr.CRITICAL

@@ -25,7 +25,7 @@ IST = ZoneInfo("Asia/Kolkata")
 ROOT = Path(__file__).resolve().parents[3]
 STORE = ROOT / "research" / "reviews"
 PASS, WARN, FAIL, NA = "PASS", "WARN", "FAIL", "N/A"
-CRITICAL = {"Swing structure", "Trend stack", "VWAP", "Supertrend", "Not chasing", "Room to run"}
+CRITICAL = {"Swing structure", "Trend stack", "VWAP", "Supertrend", "Not chasing", "Room to run", "Reward : risk"}
 GO_SCORE = 68.0
 
 
@@ -145,7 +145,7 @@ def analyse(df5: pd.DataFrame, direction: str, daily: Optional[pd.DataFrame] = N
     strong = close_pos > 0.65 if up else close_pos < 0.35
     ch.append(_c("Candles", FAIL if against else PASS if (with_ or strong) else WARN,
                  ("a reversal candle against the trade formed in the last 2 bars" if against else "a confirming candle formed" if with_ else
-                  f"last bar closed in the {'upper' if close_pos > 0.5 else 'lower'} {abs(close_pos - 0.5) * 100 + 50:.0f}% of its range")))
+                  f"last bar closed {close_pos * 100:.0f}% of the way up its range")))
 
     # 11. volume (indices carry none)
     rv = last.get("rvol")
