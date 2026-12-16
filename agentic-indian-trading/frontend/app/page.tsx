@@ -3,6 +3,7 @@ import { useApi } from "@/hooks/useApi";
 import { useLive } from "@/hooks/useLive";
 import { Card, Err, Flash, Page, Stat, Table, inr, pct, tone, useNow } from "@/components/ui";
 import { Spark } from "@/components/Spark";
+import { TradeLedger } from "@/components/TradeLedger";
 import { AutopilotCard } from "@/components/AutopilotCard";
 
 export default function Overview() {
@@ -37,11 +38,7 @@ export default function Overview() {
             new Date(q.ts).toLocaleTimeString("en-IN"),
             <span key="a" className={ageOf(q.ts) > 15 ? "text-down" : ageOf(q.ts) > 5 ? "text-amber-300" : "text-slate-400"} title="Seconds since the exchange time stamped on this quote (the free Yahoo feed is slower for less-traded stocks)">{ageOf(q.ts).toFixed(0)}s</span>])} empty="Prices appear during market hours (09:15-15:30 IST)" />
       </Card>
-      <Card title="Open positions">
-        <Table cols={["Symbol", "Strategy", "Qty", "Entry", "LTP", "Stop", "Target", "Unrealised"]}
-          rows={(live?.positions ?? []).map((p: any) => [p.symbol, p.strategy, p.qty, p.entry.toFixed(2), p.last_price.toFixed(2),
-            p.stop.toFixed(2), p.target.toFixed(2), <span key="u" className={tone(p.unrealised)}>{inr(p.unrealised, 2)}</span>])} empty="No open positions" />
-      </Card>
+      <TradeLedger title="Every trade today: what was taken, money invested, profit or loss (stocks + options)" />
       <Card title="Last decision cycle">
         <div className="text-sm text-slate-400">{live?.last_cycle?.at ? `${live.last_cycle.at} · regime ${live.last_cycle.regime} · ${live.last_cycle.data_source}` : "No cycle has run yet (runs every 5 minutes during market hours)."}</div>
         <ul className="mt-2 text-sm">{(live?.last_cycle?.decisions ?? []).map((d: any, i: number) => (
