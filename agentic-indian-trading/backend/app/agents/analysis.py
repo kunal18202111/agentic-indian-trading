@@ -93,6 +93,7 @@ class DecisionAgent(Agent):
         super().__init__(db)
         self.llm = llm or NullLLM()
         self.analyst = analyst                     # LLMAnalyst: reviews the top proposals (shadow / gate); see agents/llm_analyst.py
+        self.review_gate = None                   # (symbol, short, df5, signal) -> hand-review summary; only GO may trade
         self.desk_gate = None                      # (direction) -> (ok, why); set by the app so the trading desk's plan can veto entries
         self.streak: Dict[str, int] = {}          # symbol -> consecutive 5-min cycles on the candidate list (observation time)
 
@@ -158,6 +159,14 @@ class DecisionAgent(Agent):
                     if not rep["passed"]:
                         out.append(self._no_trade(f"{g.symbol} ({g.strategy}): charts do not confirm: " + "; ".join(rep["fails"]), now, g)); continue
                     analysis += rep["lines"]
+                if self.review_gate:
+                    try:
+                        rv = self.review_gate(g.symbol, short, c.df, g)
+                    except Exception as e:
+                        out.append(self._no_trade(f"{g.symbol} ({g.strategy}): hand review could not run ({type(e).__name__}), no entry", now, g)); continue
+                    if rv["verdict"] != "GO":
+                        out.append(self._no_trade(f"{g.symbol} ({g.strategy}): hand review {rv['headline']} [review:{rv['id']}]", now, g)); continue
+                    analysis.append(f"hand review {rv['headline']} [review:{rv['id']}]")
                 if cfg.require_fundamental_check and not short:
                     flines, veto = confirm.fundamental_lines(confirm.fundamentals(g.symbol, now.date()))
                     if veto:

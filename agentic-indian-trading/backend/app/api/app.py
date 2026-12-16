@@ -330,6 +330,23 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
     options.desk_gate = lambda idx, d: desk.allows(d, "option", index=idx) if system.cfg.config.desk_gate else (True, "desk gate off")
     system.decision_agent.desk_gate = lambda d: desk.allows(d, "stock")
 
+    # ---- hand review: every entry (option or stock) is first read off the chart and its indicators, drawn, and must come out GO
+    from ..review import hand_review as _hr
+    _rv_cache: Dict[tuple, tuple] = {}
+
+    def _review(name, direction, df, daily, plan, label, now):
+        hit = _rv_cache.get((name, direction))
+        if hit and (now - hit[0]).total_seconds() < 240:            # the same chart read minutes ago stays valid; no duplicate drawings
+            return hit[1]
+        r = _hr.run(name, direction, df, daily, plan, label, now)
+        _rv_cache[(name, direction)] = (now, r)
+        return r
+
+    options.review_fn = lambda name, d, now: _review(name, d, opt_bars(name), desk_daily(name), None, name, now)
+    system.decision_agent.review_gate = lambda sym, short, df, g: _review(
+        sym, "DOWN" if short else "UP", df, None, {"entry": g.entry, "stop": g.stop, "target": g.target}, sym, datetime.now(IST))
+
+
     # ---- pre-trade research gate: desk plan + multi-timeframe technicals + global cues + heavyweight news + volatility + costs ----
     from ..desk import readiness as _ready, globalcues as _glob
     from ..options import chain as _chain
@@ -955,6 +972,25 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
     def options_analyze(index: str = "NIFTY", kind: str = "CE", side: str = "BUY", strike: Optional[float] = None, lots: Optional[int] = None):
         """What-if: price, size, greeks, break-even, odds, margin and a P&L scenario grid for a contract. Places nothing."""
         return options.analyze(index.upper(), kind.upper(), strike, side.upper(), lots, datetime.now(IST))
+
+    @app.get("/api/reviews")
+    def reviews(limit: int = Query(60, ge=1, le=300), day: Optional[str] = None):
+        return {"reviews": _hr.list_reviews(limit, day)}
+
+    @app.get("/api/reviews/{day}/{rid}")
+    def review_detail(day: str, rid: str):
+        r = _hr.get_review(f"{day}/{rid}")
+        if not r:
+            raise HTTPException(404, "no such review")
+        return r
+
+    @app.get("/api/reviews/{day}/{rid}/chart.svg")
+    def review_chart(day: str, rid: str):
+        from fastapi.responses import Response
+        p = _hr.chart_path(f"{day}/{rid}")
+        if not p:
+            raise HTTPException(404, "no such chart")
+        return Response(p.read_text(encoding="utf-8"), media_type="image/svg+xml", headers={"Cache-Control": "max-age=3600"})
 
     @app.get("/api/fno/chain")
     def fno_chain(index: str = "NIFTY", strikes: int = Query(10, ge=3, le=25)):

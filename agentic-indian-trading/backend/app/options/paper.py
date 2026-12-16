@@ -123,6 +123,7 @@ class OptionsPaper:
         self.vix_fn, self.bars_fn, self.spot_fn = vix_fn, bars_fn, spot_fn
         self._cfg_src = cfg                      # None, a dict of overrides, or a callable returning the live settings (TradingConfig.options_view)
         self.real_chain: Any = None                 # UpstoxChain (real option data) or None -> model prices
+        self.review_fn: Optional[Callable[[str, str, datetime], Dict[str, Any]]] = None   # (index, "UP"/"DOWN", now) -> hand-review summary; only GO may trade
         self.desk_gate: Optional[Callable[[str, str], tuple]] = None      # (index, "UP"/"DOWN") -> (ok, why)
         # Pre-trade research gate: (index, direction UP/DOWN/NEUTRAL, instrument, analysis, stop_rs, now) -> readiness report
         self.readiness_fn: Optional[Callable[..., Dict[str, Any]]] = None
@@ -440,6 +441,14 @@ class OptionsPaper:
             ok, why = self.desk_gate(name, res["dir"])
             if not ok:
                 self._note(f"{name} {res['dir']}: blocked by the desk ({why})"); return
+        rv = None
+        if self.review_fn:                                      # the hand review: read the chart, indicators and levels, draw it, and only a GO may trade
+            try:
+                rv = self.review_fn(name, res["dir"], now)
+            except Exception as e:
+                self._note(f"{name} {res['dir']}: hand review could not run ({type(e).__name__}: {str(e)[:80]}), no entry"); return
+            if rv["verdict"] != "GO":
+                self._note(f"{name} {res['dir']}: hand review {rv['headline']} [review:{rv['id']}]"); return
         vix = self.vix_fn()
         # cheap premium (low VIX): buy the option with the trend; rich premium (high VIX): sell the opposite option, collecting the decay
         sell = vix >= c["sell_vix_min"]
@@ -449,6 +458,8 @@ class OptionsPaper:
             kind, side = ("CE" if res["dir"] == "UP" else "PE"), "BUY"
         reason = (f"{res['dir']} confirmed on 5m/10m/15m and held {self.watch.get(name, {}).get('count', 0)} cycles | " + " | ".join(res["lines"]) +
                   (f" | VIX {vix:.1f} >= {c['sell_vix_min']:.0f}: premium is rich, so SELL the {kind}" if sell else f" | VIX {vix:.1f}: premium is cheap enough to BUY"))
+        if rv:
+            reason += f" | hand review {rv['headline']} [review:{rv['id']}]"
         r = self.build(name, kind, None, side, None, now, reason)
         if not r["ok"]:
             self._note(f"{name} {side} {kind}: skipped, {r['why']}"); return

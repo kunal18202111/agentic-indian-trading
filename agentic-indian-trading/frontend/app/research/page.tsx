@@ -4,6 +4,7 @@ import { useApi } from "@/hooks/useApi";
 import { Badge, Card, Err, Page, Table } from "@/components/ui";
 import { CandleChart } from "@/components/CandleChart";
 import { TradeLedger } from "@/components/TradeLedger";
+import { ReviewList } from "@/components/HandReview";
 
 export default function Research() {
   const r = useApi("/api/research", 15000);
@@ -44,6 +45,7 @@ export default function Research() {
           <li key={k}><Badge color={v.verdict === "GO" ? "green" : v.verdict === "NO" ? "red" : "amber"}>{v.verdict}</Badge> {k}
             <span className="text-xs text-slate-500"> · {(v.checks ?? []).filter((c: any) => c.status === "FAIL").map((c: any) => c.check).join(", ") || "no failing checks"}</span></li>))}</ul>
       </Card>}
+      <ReviewList name={cur} title={`Hand reviews of ${cur}: the chart read before any entry`} />
       <div className="grid gap-4 md:grid-cols-3">
         <Card title="Technical analysis">{tech ? <ul className="space-y-0.5 text-sm">
           <li>Trend <b>{tech.trend}</b> · Supertrend <b>{tech.supertrend}</b></li><li>RSI {tech.rsi} · ADX {tech.adx} · MACD hist {tech.macd_hist}</li>

@@ -2,6 +2,7 @@
 import React, { useState } from "react";
 import { useApi } from "@/hooks/useApi";
 import { Badge, Card, fmtIST, inr, tone } from "@/components/ui";
+import { ReviewView, reviewIdOf } from "@/components/HandReview";
 
 type Row = {
   key: string; kind: "OPTION" | "STOCK"; open: boolean; ts: string; exitTs?: string; name: string; dir: "LONG" | "SHORT";
@@ -24,6 +25,7 @@ export function TradeLedger({ symbol, title, defaultAll = false }: { symbol?: st
   const pos = useApi<any>("/api/positions", 3000);
   const tr = useApi<any>("/api/trades", 10000);
   const [all, setAll] = useState(defaultAll);
+  const [openRv, setOpenRv] = useState<string | null>(null);
   const today = istDay();
 
   const rows: Row[] = [];
@@ -88,7 +90,9 @@ export function TradeLedger({ symbol, title, defaultAll = false }: { symbol?: st
                 <td className="td text-xs text-slate-400">{r.open ? "running" : hold(r.ts, r.exitTs)}</td>
               </tr>
               <tr><td className="td pb-2 text-xs text-slate-500" colSpan={12}>
-                <b className="text-slate-400">Why entered:</b> {r.why || "-"}{r.exitWhy ? <> · <b className="text-slate-400">Why exited:</b> {r.exitWhy}</> : null}
+                <b className="text-slate-400">Why entered:</b> {(r.why || "-").replace(/\s*\[review:[^\]]+\]/g, "")}{r.exitWhy ? <> · <b className="text-slate-400">Why exited:</b> {r.exitWhy}</> : null}
+                {reviewIdOf(r.why) && <button className="btn ml-2 text-xs" onClick={() => setOpenRv(openRv === r.key ? null : r.key)}>{openRv === r.key ? "hide hand review" : "show hand review (chart)"}</button>}
+                {openRv === r.key && reviewIdOf(r.why) && <div className="mt-2 text-sm"><ReviewView id={reviewIdOf(r.why)!} /></div>}
               </td></tr>
             </React.Fragment>))}</tbody>
         </table></div>)}
