@@ -684,6 +684,7 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
                 "kill_switch": system.kill.engaged, "runner": runner.running, "last_cycle_age_s": age,
                 "data_source": system.md.source, "simulated_data": system.md.simulated,
                 "broker_connected": system.live_broker is not None, "audit_intact": system.audit.verify(),
+                "manual_buys_locked": manual_buys_locked(),
                 "agents_in_error": [a.name for a in system.agents if a.status == "ERROR"]}
 
     @app.get("/metrics")
@@ -883,18 +884,21 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
         return {**(radar_state["result"] or {"scanned": 0, "breakout_up": [], "breakdown": [], "near": []}),
                 "error": radar_state["error"], "feeding_trading_scan": system.extra_symbols}
 
-    def block_manual_buys() -> None:
-        """While autopilot is running today (its 08:40 start wrote today's date), hand-placed BUYS are refused: they bypass the indicator
-        strategies and the research gate, and the paper journal showed they were the losing trades. Sells/closes stay open (they reduce risk).
-        Override: MANUAL_BUYS_ALLOWED=true in .env."""
+    def manual_buys_locked() -> bool:
+        """True while autopilot is running today (its 08:40 start wrote today's date) and MANUAL_BUYS_ALLOWED is not set."""
         if getattr(settings, "manual_buys_allowed", False):
-            return
+            return False
         from ..config import ROOT as _R
         try:
             day = (_R / "research" / "reports" / ".autopilot_day").read_text().strip()
         except OSError:
-            return
-        if day == datetime.now(IST).date().isoformat():
+            return False
+        return day == datetime.now(IST).date().isoformat()
+
+    def block_manual_buys() -> None:
+        """Hand-placed BUYS are refused while autopilot runs: they bypass the indicator strategies and the research gate (the paper journal
+        showed they were the losing trades). Sells/closes stay open (they reduce risk). Override: MANUAL_BUYS_ALLOWED=true in .env."""
+        if manual_buys_locked():
             raise HTTPException(423, "Manual buys are disabled while autopilot is running: the system trades by its own indicator rules. "
                                      "Sells and closes still work. To allow manual buys, set MANUAL_BUYS_ALLOWED=true in .env and restart.")
 

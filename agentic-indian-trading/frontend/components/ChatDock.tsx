@@ -6,7 +6,7 @@ type Section = { title: string; lines: string[]; ok?: boolean };
 type Msg = { id: number; who: "you" | "bot"; text: string; ok?: boolean; title?: string; sections?: Section[]; speech?: string; at: number; intent?: string };
 type Playbook = { id: string; title: string; description: string; params?: Record<string, string>; custom?: boolean };
 
-const STORE = "assistant.v2";
+const STORE = "assistant.v3";           // v3: replies are no longer read aloud automatically
 const TRADE_WORDS = /\b(buy|sell|short|take|place|enter|open|close|exit|square|flatten|trade)\b/i;   // trade commands wait for Send; questions auto-send
 const LANGS = [["en-IN", "English (India)"], ["hi-IN", "हिन्दी"], ["en-US", "English (US)"], ["en-GB", "English (UK)"]];
 const QUICK = ["Morning briefing", "What should I buy?", "Review my portfolio", "Risk check", "Why are we waiting?", "End-of-day review"];
@@ -27,7 +27,7 @@ export function ChatDock() {
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
-  const [speakOn, setSpeakOn] = useState(true);
+  const [speakOn, setSpeakOn] = useState(false);          // auto-read OFF by default: tap "read" on a reply to hear it
   const [lang, setLang] = useState("en-IN");
   const [rate, setRate] = useState(1.0);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
@@ -132,7 +132,7 @@ export function ChatDock() {
         <div className="flex h-8 w-8 items-center justify-center rounded-full bg-sky-600 text-base" aria-hidden>🤖</div>
         <div className="leading-tight"><div className="text-sm font-semibold">Trading assistant</div><div className="text-[11px] text-slate-400">paper only · chat or voice</div></div>
         <div className="ml-auto flex items-center gap-1 text-slate-300">
-          <button onClick={() => { setSpeakOn(!speakOn); if (speakOn) stopSpeaking(); }} className={`rounded px-1.5 py-1 text-sm hover:bg-slate-700 ${speakOn ? "" : "opacity-50"}`} title={speakOn ? "Voice replies on" : "Voice replies off"} aria-label="toggle voice replies">{speakOn ? "🔊" : "🔇"}</button>
+          <button onClick={() => { setSpeakOn(!speakOn); if (speakOn) stopSpeaking(); }} className={`rounded px-1.5 py-1 text-sm hover:bg-slate-700 ${speakOn ? "" : "opacity-50"}`} title={speakOn ? "Auto-read replies: on" : "Auto-read replies: off (tap read under a reply to hear it)"} aria-label="toggle voice replies">{speakOn ? "🔊" : "🔇"}</button>
           <button onClick={() => setShowSet(!showSet)} className="rounded px-1.5 py-1 text-sm hover:bg-slate-700" title="Voice settings" aria-label="voice settings">⚙️</button>
           <button onClick={() => setBig(!big)} className="rounded px-1.5 py-1 text-sm hover:bg-slate-700" title={big ? "Smaller" : "Larger"} aria-label="resize">{big ? "🗗" : "🗖"}</button>
           <button onClick={() => { setOpen(false); stopSpeaking(); }} className="rounded px-1.5 py-1 text-sm hover:bg-slate-700" aria-label="close">✕</button>

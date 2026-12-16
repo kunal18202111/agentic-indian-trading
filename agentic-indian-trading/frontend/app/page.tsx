@@ -3,6 +3,7 @@ import { useApi } from "@/hooks/useApi";
 import { useLive } from "@/hooks/useLive";
 import { Card, Err, Flash, Page, Stat, Table, inr, pct, tone } from "@/components/ui";
 import { Spark } from "@/components/Spark";
+import { AutopilotCard } from "@/components/AutopilotCard";
 
 export default function Overview() {
   const { live } = useLive();
@@ -12,6 +13,7 @@ export default function Overview() {
   return (
     <Page title="Dashboard Overview" sub="Mode, capital and performance at a glance. Figures marked simulated/delayed are not real-time exchange data.">
       <Err error={perf.error} />
+      <AutopilotCard />
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Total capital" value={inr(st?.capital)} sub={`equity ${inr(st?.equity)}`} />
         <Stat label="Available cash" value={inr(st?.cash)} />
