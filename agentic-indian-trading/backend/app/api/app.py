@@ -326,6 +326,7 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
     desk = Desk(opt_bars, desk_daily, desk_vix, lambda: radar_state["result"],
                 lambda syms: system.news_agent.assess(syms, datetime.now(timezone.utc)), desk_market_news,
                 lambda: (options.cfg["max_loss_rs"], options.cfg["stop_pct"]))
+    options.on_event = lambda title, text: notifier.send(title, text)
     options.desk_gate = lambda idx, d: desk.allows(d, "option", index=idx) if system.cfg.config.desk_gate else (True, "desk gate off")
     system.decision_agent.desk_gate = lambda d: desk.allows(d, "stock")
 

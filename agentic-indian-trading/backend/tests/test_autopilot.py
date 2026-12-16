@@ -136,3 +136,15 @@ def test_logs_never_contain_a_telegram_bot_token():
     rec = logging.LogRecord("httpx", logging.INFO, "x", 1, f'POST https://api.telegram.org/{fake}/getUpdates "200"', None, None)
     out = JsonFormatter().format(rec)
     assert "FAKEFAKE" not in out and "bot***" in out
+
+
+def test_option_events_alert_and_a_broken_alert_never_breaks_trading():
+    from app.options.paper import OptionsPaper
+    o = OptionsPaper.__new__(OptionsPaper)
+    seen = []
+    o.on_event = lambda t, x: seen.append((t, x))
+    o._emit("a", "b"); assert seen == [("a", "b")]
+    o.on_event = lambda t, x: 1 / 0
+    o._emit("a", "b")                       # must not raise
+    o.on_event = None
+    o._emit("a", "b")

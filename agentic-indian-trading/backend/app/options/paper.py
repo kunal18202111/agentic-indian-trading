@@ -123,6 +123,7 @@ class OptionsPaper:
         self.desk_gate: Optional[Callable[[str, str], tuple]] = None      # (index, "UP"/"DOWN") -> (ok, why)
         # Pre-trade research gate: (index, direction UP/DOWN/NEUTRAL, instrument, analysis, stop_rs, now) -> readiness report
         self.readiness_fn: Optional[Callable[..., Dict[str, Any]]] = None
+        self.on_event: Optional[Callable[[str, str], None]] = None        # (title, text): phone alert for every autonomous entry/exit; must never break trading
         self.watch: Dict[str, Dict[str, Any]] = {}
         self.last_boundary: Optional[datetime] = None
         self.log: List[str] = []
@@ -290,6 +291,7 @@ class OptionsPaper:
                                      "exit_reason": why, "charges": round(ch, 2), "net_pnl": round(net, 2)})
         self.state["day"]["pnl"] = round(self.state["day"]["pnl"] + net, 2)
         self._note(f"EXIT {p.index} {p.strike:.0f}{p.kind}: {why}, net Rs {net:.0f}")
+        self._emit(f"Paper option EXIT {p.index} {p.strike:.0f}{p.kind}", f"{why}; net Rs {net:+.0f} after charges")
 
     def _scan(self, now: datetime) -> None:
         t = now.time()
@@ -400,6 +402,15 @@ class OptionsPaper:
     def _commit(self, pos: OptPos, now: datetime, tag: str) -> None:
         self.state["positions"].append(asdict(pos)); self.state["day"]["trades"] += 1
         self._note(f"{tag} {pos.side} {pos.index} {pos.strike:.0f}{pos.kind} x{pos.lots} @ {pos.entry_premium} (model), stop {pos.stop}, target {pos.target}")
+        self._emit(f"Paper option {pos.side} {pos.index} {pos.strike:.0f}{pos.kind}",
+                   f"x{pos.lots} @ {pos.entry_premium} (model), stop {pos.stop}, target {pos.target}. Why: {str(pos.reason)[:300]}")
+
+    def _emit(self, title: str, text: str) -> None:
+        if self.on_event:
+            try:
+                self.on_event(title, text)
+            except Exception:
+                pass
 
     def _gates(self, name: str, now: datetime, manual: bool) -> Optional[str]:
         c, d = self.cfg, self.state["day"]
