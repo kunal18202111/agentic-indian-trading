@@ -103,12 +103,23 @@ class Runner:
                 if self.sys.pm.positions and market_open(datetime.now(IST), self.sys.cfg.config.holidays):
                     now = datetime.now(IST)
                     for ev in await asyncio.wait_for(asyncio.to_thread(self.sys.monitor, now), timeout=TICK_TIMEOUT):
-                        self.notify.send("Position update", ev)
+                        self._position_update(ev)
             except asyncio.CancelledError:
                 raise
             except Exception:
                 log.exception("fast monitor failed")
             await asyncio.sleep(FAST_MONITOR_SECS)
+
+    def _position_update(self, ev: str) -> None:
+        """Send a position alert, but never the same text twice within 15 minutes (a repeating condition such as
+        'no fresh price' must not flood the phone)."""
+        import time
+        last = self.__dict__.setdefault("_pu_last", {})
+        t = time.monotonic()
+        if t - last.get(ev, -1e9) < 900:
+            return
+        last[ev] = t
+        self.notify.send("Position update", ev)
 
     def tick(self, now: datetime) -> None:
         s, cfg = self.sys, self.sys.cfg.config
@@ -125,7 +136,7 @@ class Runner:
             self.notify.send("KILL SWITCH ENGAGED", "Trading stopped; mode forced to RESEARCH.", "error")
         # 1) monitoring and square-off (always, even if halted: exits reduce risk)
         for ev in s.monitor(now):
-            self.notify.send("Position update", ev)
+            self._position_update(ev)
         if now.time() >= cfg.t("square_off_time") and s.pm.positions:
             n = s.pm.square_off_all("square-off deadline", now)
             if n:
