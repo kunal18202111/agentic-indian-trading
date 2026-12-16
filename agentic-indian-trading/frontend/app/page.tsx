@@ -1,12 +1,14 @@
 "use client";
 import { useApi } from "@/hooks/useApi";
 import { useLive } from "@/hooks/useLive";
-import { Card, Err, Flash, Page, Stat, Table, inr, pct, tone } from "@/components/ui";
+import { Card, Err, Flash, Page, Stat, Table, inr, pct, tone, useNow } from "@/components/ui";
 import { Spark } from "@/components/Spark";
 import { AutopilotCard } from "@/components/AutopilotCard";
 
 export default function Overview() {
   const { live } = useLive();
+  const nowMs = useNow(1000);
+  const ageOf = (ts: string) => Math.max(0, (nowMs - new Date(ts).getTime()) / 1000);
   const perf = useApi("/api/performance?period=all", 10000);
   const eq = useApi<any[]>("/api/equity", 15000);
   const st = live?.status, o = perf.data?.overall;
@@ -28,11 +30,12 @@ export default function Overview() {
       </div>
       <Card title="Equity curve"><Spark values={(eq.data ?? []).map((r) => r.equity)} /></Card>
       <Card title="Live prices (every tick)">
-        <Table cols={["Symbol", "Last price", "Change", "Quote time"]}
+        <Table cols={["Symbol", "Last price", "Change", "Quote time", "Quote age"]}
           rows={Object.entries(live?.prices ?? {}).map(([sym, q]: any) => [sym,
             <Flash key="p" value={q.ltp}>{q.ltp.toFixed(2)}</Flash>,
             <span key="c" className={tone(q.chg)}>{pct(q.chg)}</span>,
-            new Date(q.ts).toLocaleTimeString("en-IN")])} empty="Prices appear during market hours (09:15-15:30 IST)" />
+            new Date(q.ts).toLocaleTimeString("en-IN"),
+            <span key="a" className={ageOf(q.ts) > 15 ? "text-down" : ageOf(q.ts) > 5 ? "text-amber-300" : "text-slate-400"} title="Seconds since the exchange time stamped on this quote (the free Yahoo feed is slower for less-traded stocks)">{ageOf(q.ts).toFixed(0)}s</span>])} empty="Prices appear during market hours (09:15-15:30 IST)" />
       </Card>
       <Card title="Open positions">
         <Table cols={["Symbol", "Strategy", "Qty", "Entry", "LTP", "Stop", "Target", "Unrealised"]}
