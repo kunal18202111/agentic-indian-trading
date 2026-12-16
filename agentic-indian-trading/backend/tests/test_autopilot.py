@@ -127,3 +127,12 @@ def test_poll_not_ok_raises_so_the_loop_backs_off():
     with pytest.raises(RuntimeError):
         tg.poll_once(1)
     assert "409" in tg.last_error
+
+
+def test_logs_never_contain_a_telegram_bot_token():
+    import logging
+    from app.monitoring.logging_setup import JsonFormatter
+    fake = "bot" + "1234567890" + ":" + "FAKE" * 8
+    rec = logging.LogRecord("httpx", logging.INFO, "x", 1, f'POST https://api.telegram.org/{fake}/getUpdates "200"', None, None)
+    out = JsonFormatter().format(rec)
+    assert "FAKEFAKE" not in out and "bot***" in out
