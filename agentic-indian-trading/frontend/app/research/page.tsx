@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useApi } from "@/hooks/useApi";
 import { Badge, Card, Err, Page, Table } from "@/components/ui";
 import { CandleChart } from "@/components/CandleChart";
+import { TradeLedger } from "@/components/TradeLedger";
 
 export default function Research() {
   const r = useApi("/api/research", 15000);
@@ -11,10 +12,12 @@ export default function Research() {
   const [sym, setSym] = useState<string>("");
   const noScan = !r.data?.as_of;                                                       // no decision cycle has run yet (before 09:15, evening, after a restart)
   const ideas: string[] = (desk.data?.stocks ?? []).map((x: any) => x.symbol).filter(Boolean);
-  const cands: string[] = r.data?.candidates?.length ? r.data.candidates : ideas;
-  const cur = sym || cands[0] || "RELIANCE";
+  const cands: string[] = ["NIFTY", "BANKNIFTY", ...(r.data?.candidates?.length ? r.data.candidates : ideas)];
+  const cur = sym || (r.data?.candidates?.[0] ?? ideas[0]) || "NIFTY";
   const [tf, setTf] = useState<string>("5m");
   const chart = useApi(`/api/candles/${cur}?interval=${tf}`, 20000);
+  const isIdx = cur === "NIFTY" || cur === "BANKNIFTY";
+  const ix = useApi<any>(`/api/research/${isIdx ? cur : "NIFTY"}`, 15000);
   const tech = r.data?.technical?.[cur], news = r.data?.news?.[cur];
   const signalFor = (s: string) => (sig.data?.decisions ?? []).find((d: any) => d.symbol === s && d.action === "BUY");
   return (
@@ -31,13 +34,23 @@ export default function Research() {
         <span>EMA9 blue · EMA20 amber · VWAP purple · Bollinger grey · S green / R red · {chart.data?.simulated ? "SIMULATED" : chart.data?.source}</span></span>}>
         {chart.error ? <div className="text-sm text-slate-500">{chart.error}</div> : chart.data && <CandleChart bars={chart.data.bars} levels={chart.data.levels} />}
       </Card>
+      <TradeLedger symbol={cur} defaultAll title={`Your trades in ${cur}: entries, exits, profit / loss (all days)`} />
+      {isIdx && ix.data?.deep?.tfs && <Card title={`${cur} technical analysis by timeframe · index ${ix.data.price ?? "-"} · VIX ${ix.data.iv?.vix ?? "-"} (${ix.data.iv?.view ?? "-"})`}>
+        <Table cols={["Timeframe", "Trend", "Votes", "RSI", "ADX", "MACD hist", "Supertrend", "Close", "EMA20"]}
+          rows={ix.data.deep.tfs.map((t: any) => [t.tf, <Badge key="s" color={String(t.state).includes("BULL") ? "green" : String(t.state).includes("BEAR") ? "red" : "amber"}>{t.state}</Badge>,
+            `${t.net}/${t.of}`, t.rsi, t.adx, t.macd_hist, t.supertrend, t.close, t.ema20])} />
+        <div className="mt-3 text-xs uppercase tracking-wide text-slate-500">Setups, checked against the same gates the engine uses</div>
+        <ul className="mt-1 space-y-0.5 text-sm">{Object.entries(ix.data.stances ?? {}).map(([k, v]: any) => (
+          <li key={k}><Badge color={v.verdict === "GO" ? "green" : v.verdict === "NO" ? "red" : "amber"}>{v.verdict}</Badge> {k}
+            <span className="text-xs text-slate-500"> · {(v.checks ?? []).filter((c: any) => c.status === "FAIL").map((c: any) => c.check).join(", ") || "no failing checks"}</span></li>))}</ul>
+      </Card>}
       <div className="grid gap-4 md:grid-cols-3">
         <Card title="Technical analysis">{tech ? <ul className="space-y-0.5 text-sm">
           <li>Trend <b>{tech.trend}</b> · Supertrend <b>{tech.supertrend}</b></li><li>RSI {tech.rsi} · ADX {tech.adx} · MACD hist {tech.macd_hist}</li>
           <li>VWAP {tech.vwap} · EMA9 {tech.ema9} · EMA20 {tech.ema20} · EMA50 {tech.ema50}</li><li>RVOL {tech.rvol ?? "-"} · momentum {tech.momentum_pct}% · BB position {tech.bb_pos}</li>
           <li>Support {tech.support?.join(", ") || "-"} · Resistance {tech.resistance?.join(", ") || "-"}</li>
           <li>Patterns {tech.patterns?.length ? tech.patterns.join(", ") : "none"} {tech.breakout && <Badge color="green">breakout</Badge>} {tech.breakdown && <Badge color="red">breakdown</Badge>}</li></ul>
-          : <div className="text-sm text-slate-500">Not a current candidate. Analysis exists only for scanner candidates.</div>}</Card>
+          : <div className="text-sm text-slate-500">{isIdx ? "See the timeframe table above." : "Not a current candidate. Analysis exists only for scanner candidates."}</div>}</Card>
         <Card title="Strategy signal">{signalFor(cur) ? (() => { const d = signalFor(cur); return <ul className="space-y-0.5 text-sm">
           <li><Badge color="green">BUY</Badge> {d.strategy} · confidence {d.confidence}</li><li>Entry {d.entry_price} · Stop {d.stop_loss} · Target {d.target}</li>
           <li>Risk/reward {d.risk_reward} · qty {d.quantity}</li><li className="text-slate-400">{d.reasoning}</li>

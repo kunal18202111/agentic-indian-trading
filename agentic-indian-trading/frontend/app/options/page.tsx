@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { ReadinessCard } from "@/components/Readiness";
+import { TradeLedger } from "@/components/TradeLedger";
 import { useApi } from "@/hooks/useApi";
 import { get, send } from "@/services/api";
 import { Badge, Card, Err, Page, Stat, Table, fmtIST, inr, tone } from "@/components/ui";
@@ -22,6 +23,7 @@ export default function Options() {
         <Stat label="Mode / margin" value={d?.mode ?? "-"} sub={`margin in use ${inr(tt?.margin_used, 0)} · updates every 2 s`} />
       </div>
       <div className="text-xs text-slate-500">One definition everywhere: <b>open P&L = what you would net if you closed this instant</b> (exit at bid/ask, entry + exit charges). It equals the number the trade books when closed. Realised = closed trades net of all charges.</div>
+      <TradeLedger title="Option trades taken today: open with live P&L, closed with the result" />
       <Ticket onDone={r.reload ?? (() => {})} />
       <Card title="What the system sees now (5m / 10m / 15m analysis, observed before any entry)">
         {Object.keys(d?.watch ?? {}).length === 0 && <div className="text-sm text-slate-500">Waiting for the first scan (every 5 minutes during market hours).</div>}
