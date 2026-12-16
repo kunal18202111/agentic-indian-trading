@@ -24,6 +24,29 @@ from typing import Callable, Dict, Optional
 
 log = logging.getLogger("telegram")
 
+
+class _Resp:
+    def __init__(self, body: bytes):
+        self._b = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def read(self) -> bytes:
+        return self._b
+
+
+def _httpx_open(url: str, data: bytes, timeout: float = 30.0) -> _Resp:
+    """POST with HARD per-phase limits (connect 5 s, read = timeout). urllib's single `timeout` is per socket operation, so a stalled
+    DNS/connect/TLS step could hang a poll far past the caller's guard, leaving an orphaned thread behind every retry."""
+    import httpx
+    r = httpx.post(url, content=data, headers={"content-type": "application/x-www-form-urlencoded"},
+                   timeout=httpx.Timeout(connect=5.0, read=timeout, write=5.0, pool=5.0))
+    return _Resp(r.content)
+
 HELP = ("Commands:\n/status - mode, P&L, positions, feed\n/positions - open positions\n/pnl - today's P&L\n"
         "/report - end-of-day report now\n/pause - stop NEW entries (exits keep running)\n"
         "/flatten - stop + close ALL paper equity and option positions now\n\n"
@@ -32,7 +55,7 @@ HELP = ("Commands:\n/status - mode, P&L, positions, feed\n/positions - open posi
 
 class TelegramControl:
     def __init__(self, token: Optional[str], chat_id: Optional[str], handlers: Dict[str, Callable[[], str]],
-                 opener: Callable = urllib.request.urlopen, clock: Callable[[], float] = time.time):
+                 opener: Callable = _httpx_open, clock: Callable[[], float] = time.time):
         self.token, self.chat_id = (token or "").strip(), str(chat_id or "").strip()
         self.handlers = dict(handlers)
         self.handlers.setdefault("help", lambda: HELP)
@@ -70,6 +93,10 @@ class TelegramControl:
         except Exception as e:
             self.last_error = f"poll: {e}"
             raise
+        if not data.get("ok", True):                        # httpx does not raise on 4xx (409 = another poller, 401 = bad token): back off instead of spinning
+            self.last_error = f"poll: {data.get('error_code')} {data.get('description')}"
+            raise RuntimeError(self.last_error)
+        self.last_error = ""
         done = 0
         for upd in data.get("result", []):
             self.offset = int(upd["update_id"]) + 1

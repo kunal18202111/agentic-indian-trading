@@ -114,3 +114,16 @@ def test_kill_with_flatten_also_reports_options_flatten(client):
     r = client.post("/api/kill", json={"flatten": True}).json()
     assert r["kill_switch"] is True and "options_flattened" in r
     assert client.get("/api/mode").json()["mode"] == "RESEARCH"
+
+
+def test_poll_not_ok_raises_so_the_loop_backs_off():
+    import json, pytest
+    from app.notifications.telegram_control import TelegramControl
+    class R:
+        def __enter__(s): return s
+        def __exit__(s, *a): return False
+        def read(s): return json.dumps({"ok": False, "error_code": 409, "description": "Conflict: terminated by other getUpdates request"}).encode()
+    tg = TelegramControl("tok", "42", {}, opener=lambda *a, **k: R(), clock=lambda: 1000.0)
+    with pytest.raises(RuntimeError):
+        tg.poll_once(1)
+    assert "409" in tg.last_error
