@@ -31,7 +31,7 @@ export default function Options() {
         {Object.keys(d?.watch ?? {}).length === 0 && <div className="text-sm text-slate-500">Waiting for the first scan (every 5 minutes during market hours).</div>}
         {Object.entries(d?.watch ?? {}).map(([n, w]: any) => (
           <div key={n} className="mb-3 text-sm">
-            <b>{n}</b> <Badge color={w.dir === "UP" ? "green" : w.dir === "DOWN" ? "red" : "amber"}>{w.dir ?? "no clear direction"}</Badge>
+            <b>{n}</b>{SIMULATED.has(n) && <span className="ml-1"><Badge color="amber">simulated: no exchange option</Badge></span>} <Badge color={w.dir === "UP" ? "green" : w.dir === "DOWN" ? "red" : "amber"}>{w.dir ?? "no clear direction"}</Badge>
             <span className="ml-2 text-xs text-slate-500">observed {w.count} cycle(s) = {w.count * 5} min, needs {d?.config?.observe_cycles} cycles</span>
             <ul className="mt-1 text-slate-400">{(w.lines ?? []).map((l: string, i: number) => <li key={i}>{l}</li>)}</ul>
           </div>))}
@@ -52,6 +52,8 @@ export default function Options() {
   );
 }
 
+const ALL_INDICES = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "NIFTYIT", "NIFTYAUTO", "NIFTYPHARMA", "NIFTYFMCG", "NIFTYMETAL"];
+const SIMULATED = new Set(["NIFTYIT", "NIFTYAUTO", "NIFTYPHARMA", "NIFTYFMCG", "NIFTYMETAL"]);
 const fmt = (n: any) => (n === null || n === undefined ? "-" : Number(n).toLocaleString("en-IN", { maximumFractionDigits: 2 }));
 
 function AnalysisView({ a }: { a: any }) {
@@ -139,7 +141,7 @@ function Ticket({ onDone }: { onDone: () => void }) {
   return (
     <Card title="Trade ticket: analyze first, then place (paper). Buy or sell, call or put">
       <div className="flex flex-wrap items-end gap-2 text-sm">
-        <label>Index<select className={`${sel} block`} value={f.index} onChange={e => setF({ ...f, index: e.target.value })}><option>NIFTY</option><option>BANKNIFTY</option></select></label>
+        <label>Index<select className={`${sel} block`} value={f.index} onChange={e => setF({ ...f, index: e.target.value })}>{ALL_INDICES.map(n => <option key={n}>{n}</option>)}</select></label>
         <label>Type<select className={`${sel} block`} value={f.kind} onChange={e => setF({ ...f, kind: e.target.value })}><option value="CE">CALL (CE)</option><option value="PE">PUT (PE)</option></select></label>
         <label>Side<select className={`${sel} block`} value={f.side} onChange={e => setF({ ...f, side: e.target.value })}><option value="BUY">BUY (long)</option><option value="SELL">SELL (write)</option></select></label>
         <label>Strike<input className={`${sel} block w-24`} placeholder="ATM" value={f.strike} onChange={e => setF({ ...f, strike: e.target.value })} /></label>

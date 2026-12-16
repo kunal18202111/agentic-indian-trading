@@ -25,7 +25,7 @@ IST = ZoneInfo("Asia/Kolkata")
 ROOT = Path(__file__).resolve().parents[3]
 STORE = ROOT / "research" / "reviews"
 PASS, WARN, FAIL, NA = "PASS", "WARN", "FAIL", "N/A"
-CRITICAL = {"Swing structure", "Trend stack", "VWAP", "Supertrend", "Not chasing", "Room to run", "Reward : risk"}
+CRITICAL = {"Swing structure", "Trend stack", "VWAP", "Supertrend", "Not chasing", "Room to run", "Reward : risk", "15m confirmation"}
 GO_SCORE = 68.0
 
 
@@ -161,14 +161,31 @@ def analyse(df5: pd.DataFrame, direction: str, daily: Optional[pd.DataFrame] = N
     outside = (pos > 1.0) if up else (pos < 0.0)
     ch.append(_c("Bollinger", WARN if outside else PASS, f"price at {pos * 100:.0f}% of the 20-bar band" + (" (outside the band: stretched)" if outside else "")))
 
-    # 13. higher timeframe (15m) and divergence
-    try:
-        d15 = ind.add_all(confirm.resample_complete(df5, 15)).dropna(subset=["ema20", "rsi"])
-        l15 = d15.iloc[-1]
-        ok15 = (l15["close"] > l15["ema20"] and l15["ema9"] > l15["ema20"]) if up else (l15["close"] < l15["ema20"] and l15["ema9"] < l15["ema20"])
-        ch.append(_c("15m confirmation", PASS if ok15 else FAIL, f"15m close {float(l15['close']):.2f} vs EMA20 {float(l15['ema20']):.2f}, RSI {float(l15['rsi']):.0f}"))
-    except Exception:
-        ch.append(_c("15m confirmation", WARN, "15m chart unavailable"))
+    # 13. higher timeframes: every one of 10m / 15m / 30m / 1h must be read; 15m is a hard requirement, 30m a heavy one, 1h and daily are context
+    for mins, lab in ((10, "10m"), (15, "15m"), (30, "30m"), (60, "1h")):
+        try:
+            dx = ind.add_all(confirm.resample_complete(df5, mins)).dropna(subset=["ema20", "rsi"])
+            lx = dx.iloc[-1]
+            e9x, e20x, cx, rx = float(lx["ema9"]), float(lx["ema20"]), float(lx["close"]), float(lx["rsi"])
+            ok = (cx > e20x and e9x > e20x) if up else (cx < e20x and e9x < e20x)
+            half = (cx > e20x) if up else (cx < e20x)
+            stx = int(lx["st_dir"]) == sgn
+            why = f"{lab} close {cx:.2f} vs EMA20 {e20x:.2f}, EMA9 {'above' if e9x > e20x else 'below'} EMA20, RSI {rx:.0f}, Supertrend {'UP' if int(lx['st_dir']) == 1 else 'DOWN'}"
+            if ok and stx:
+                st_ = PASS
+            elif ok or half:
+                st_ = WARN if lab in ("1h", "30m") or half else FAIL
+            else:
+                st_ = WARN if lab == "1h" else FAIL                # the hourly chart disagreeing is a warning (counter-trend), the shorter ones are a veto
+            ch.append(_c(f"{lab} confirmation", st_, why))
+        except Exception:
+            ch.append(_c(f"{lab} confirmation", WARN, f"{lab} chart unavailable (not enough bars)"))
+    if daily is not None and len(daily) >= 25:
+        dd = ind.add_all(daily.assign(volume=daily["volume"] if "volume" in daily else 0.0)).dropna(subset=["ema20"])
+        ld = dd.iloc[-1]
+        okd = (ld["close"] > ld["ema20"]) if up else (ld["close"] < ld["ema20"])
+        ch.append(_c("Daily trend", PASS if okd else WARN, f"daily close {float(ld['close']):.2f} is {'above' if ld['close'] > ld['ema20'] else 'below'} the daily EMA20 {float(ld['ema20']):.2f}" +
+                     ("" if okd else " (the trade is counter-trend on the daily chart: smaller edge)")))
     if len(sh) >= 2 and len(sl) >= 2:
         r = d["rsi"].tail(90).reset_index(drop=True)
         if not up and sl[-1][1] < sl[-2][1] and float(r.iloc[sl[-1][0]]) > float(r.iloc[sl[-2][0]]) + 3:

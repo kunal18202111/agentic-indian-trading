@@ -13,11 +13,11 @@ export default function Research() {
   const [sym, setSym] = useState<string>("");
   const noScan = !r.data?.as_of;                                                       // no decision cycle has run yet (before 09:15, evening, after a restart)
   const ideas: string[] = (desk.data?.stocks ?? []).map((x: any) => x.symbol).filter(Boolean);
-  const cands: string[] = ["NIFTY", "BANKNIFTY", ...(r.data?.candidates?.length ? r.data.candidates : ideas)];
+  const cands: string[] = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "NIFTYIT", "NIFTYAUTO", "NIFTYPHARMA", "NIFTYFMCG", "NIFTYMETAL", ...(r.data?.candidates?.length ? r.data.candidates : ideas)];
   const cur = sym || (r.data?.candidates?.[0] ?? ideas[0]) || "NIFTY";
   const [tf, setTf] = useState<string>("5m");
   const chart = useApi(`/api/candles/${cur}?interval=${tf}`, 20000);
-  const isIdx = cur === "NIFTY" || cur === "BANKNIFTY";
+  const isIdx = ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "NIFTYIT", "NIFTYAUTO", "NIFTYPHARMA", "NIFTYFMCG", "NIFTYMETAL"].includes(cur);
   const ix = useApi<any>(`/api/research/${isIdx ? cur : "NIFTY"}`, 15000);
   const tech = r.data?.technical?.[cur], news = r.data?.news?.[cur];
   const signalFor = (s: string) => (sig.data?.decisions ?? []).find((d: any) => d.symbol === s && d.action === "BUY");

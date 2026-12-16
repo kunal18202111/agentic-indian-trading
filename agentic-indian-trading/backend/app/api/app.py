@@ -1079,7 +1079,8 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
         sym = symbol.upper()
         days = {"1m": 3, "5m": 5, "15m": 12, "1h": 40}[interval]
         try:
-            df = cached(f"c:{sym}:{interval}", 20, lambda: ind.add_all(system.md.candles(sym, interval, days)))
+            src = (lambda: system.md.index_candles(OPT_IDX[sym], interval, days)) if sym in OPT_IDX else (lambda: system.md.candles(sym, interval, days))
+            df = cached(f"c:{sym}:{interval}", 20, lambda: ind.add_all(src()))
         except Exception as e:
             raise HTTPException(404, f"no data for {sym}: {str(e)[:80]}")
         d = df.tail(bars)

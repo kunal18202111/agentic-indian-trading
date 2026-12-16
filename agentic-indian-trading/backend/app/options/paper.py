@@ -33,13 +33,20 @@ SPECS = {"NIFTY": {"index": "NIFTY 50", "lot": 65, "step": 50, "expiry_weekday":
          "BANKNIFTY": {"index": "BANK NIFTY", "lot": 30, "step": 100, "expiry_weekday": 1, "weekly": False, "iv_mult": 1.15},
          # paper-only specs; lot sizes / expiry days are modelling assumptions (exchanges revise them), never used for live orders
          "SENSEX": {"index": "SENSEX", "lot": 20, "step": 100, "expiry_weekday": 3, "weekly": True, "iv_mult": 1.0},
-         "FINNIFTY": {"index": "NIFTY FIN SERVICE", "lot": 60, "step": 50, "expiry_weekday": 1, "weekly": False, "iv_mult": 1.1}}
+         "FINNIFTY": {"index": "NIFTY FIN SERVICE", "lot": 60, "step": 50, "expiry_weekday": 1, "weekly": False, "iv_mult": 1.1},
+         # Sector indices have NO exchange-listed options. They are simulated here (model premium, assumed lot / IV / expiry) so the
+         # analysis can be exercised on more charts; they can never be promoted to live. `listed: False` marks them everywhere.
+         "NIFTYIT": {"index": "NIFTY IT", "lot": 20, "step": 100, "expiry_weekday": 3, "weekly": False, "iv_mult": 1.25, "listed": False},
+         "NIFTYAUTO": {"index": "NIFTY AUTO", "lot": 25, "step": 100, "expiry_weekday": 3, "weekly": False, "iv_mult": 1.2, "listed": False},
+         "NIFTYPHARMA": {"index": "NIFTY PHARMA", "lot": 25, "step": 100, "expiry_weekday": 3, "weekly": False, "iv_mult": 1.15, "listed": False},
+         "NIFTYFMCG": {"index": "NIFTY FMCG", "lot": 20, "step": 100, "expiry_weekday": 3, "weekly": False, "iv_mult": 1.1, "listed": False},
+         "NIFTYMETAL": {"index": "NIFTY METAL", "lot": 40, "step": 50, "expiry_weekday": 3, "weekly": False, "iv_mult": 1.5, "listed": False}}
 RISK_FREE = 0.065
-DEFAULTS = {"enabled_indices": ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY"], "observe_cycles": 2, "stop_pct": 25.0, "target_pct": 50.0,
+DEFAULTS = {"enabled_indices": ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "NIFTYIT", "NIFTYAUTO", "NIFTYPHARMA", "NIFTYFMCG", "NIFTYMETAL"], "observe_cycles": 2, "stop_pct": 25.0, "target_pct": 50.0,
             "max_loss_rs": 3500.0, "max_trades_per_day": 6, "daily_loss_rs": 7000.0,
             "entry_after": "09:45", "entry_before": "14:00", "square_off": "15:10", "half_spread_pct": 0.6, "min_half_spread": 0.30,
             "capital_rs": 200000.0, "max_open": 2, "max_lots": 4, "max_margin_pct": 80.0, "margin_pct": 9.0,
-            "sell_stop_pct": 30.0, "sell_target_pct": 50.0, "sell_vix_min": 18.0, "max_packages": 2}
+            "conf_risk_mult": 1.0, "sell_stop_pct": 30.0, "sell_target_pct": 50.0, "sell_vix_min": 18.0, "max_packages": 2}
 
 
 def _cdf(x: float) -> float:
@@ -321,7 +328,8 @@ class OptionsPaper:
     def open_margin(self) -> float:
         return sum(p.get("margin", 0.0) for p in self.state["positions"]) + sum(k.get("margin", 0.0) for k in self.state.get("packages", []))
 
-    def build(self, name: str, kind: str, strike: Optional[float], side: str, lots: Optional[int], now: datetime, reason: str) -> Dict[str, Any]:
+    def build(self, name: str, kind: str, strike: Optional[float], side: str, lots: Optional[int], now: datetime, reason: str,
+              risk_mult: float = 1.0) -> Dict[str, Any]:
         """Price the contract, size it by risk, check margin, and attach the analysis. Returns {ok, pos|why, analysis}. Does not mutate state."""
         c = self.cfg
         if name not in SPECS or kind not in ("CE", "PE") or side not in ("BUY", "SELL"):
@@ -339,9 +347,10 @@ class OptionsPaper:
         else:
             stop, target = round(fill * (1 + c["sell_stop_pct"] / 100), 2), round(fill * (1 - c["sell_target_pct"] / 100), 2)
             loss_lot = (stop - fill) * sp["lot"]
+        cap = c["max_loss_rs"] * max(1.0, risk_mult)             # a high-confidence hand review may use a larger per-trade risk budget (conf_risk_mult, off at 1.0)
         if loss_lot > c["max_loss_rs"]:
             return {"ok": False, "why": f"one lot risks Rs {loss_lot:.0f} at the stop, above the Rs {c['max_loss_rs']:.0f} per-trade limit"}
-        n = lots if lots else max(1, min(int(c["max_loss_rs"] // loss_lot), int(c["max_lots"])))
+        n = lots if lots else max(1, min(int(cap // loss_lot), int(c["max_lots"])))
         if lots and lots * loss_lot > c["max_loss_rs"]:
             return {"ok": False, "why": f"{lots} lot(s) risk Rs {lots * loss_lot:.0f} at the stop, above the Rs {c['max_loss_rs']:.0f} per-trade limit"}
         if n > c["max_lots"]:
@@ -460,7 +469,10 @@ class OptionsPaper:
                   (f" | VIX {vix:.1f} >= {c['sell_vix_min']:.0f}: premium is rich, so SELL the {kind}" if sell else f" | VIX {vix:.1f}: premium is cheap enough to BUY"))
         if rv:
             reason += f" | hand review {rv['headline']} [review:{rv['id']}]"
-        r = self.build(name, kind, None, side, None, now, reason)
+        if not SPECS[name].get("listed", True):
+            reason += " | NOTE: no exchange-listed option exists on this index; simulated, paper-only"
+        mult = float(c.get("conf_risk_mult", 1.0)) if (rv and rv.get("score", 0) >= 85) else 1.0
+        r = self.build(name, kind, None, side, None, now, reason, risk_mult=mult)
         if not r["ok"]:
             self._note(f"{name} {side} {kind}: skipped, {r['why']}"); return
         rep = self._ready_single(r["pos"], now)
