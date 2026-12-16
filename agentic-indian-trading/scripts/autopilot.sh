@@ -43,6 +43,13 @@ start_frontend() {
   log "starting dashboard"
   ( cd frontend && detach npx next start -p 3000 >> "$ROOT/research/reports/frontend.log" 2>&1 & )
 }
+ensure_proxy() {   # login-gated reverse proxy on :8080; Tailscale Funnel (permanent https address) forwards to it. Funnel itself persists in tailscaled.
+  curl -s -m 3 -o /dev/null http://127.0.0.1:8080 && return 0
+  [ -f .secrets/public_login.txt ] && command -v caddy >/dev/null || return 0
+  log "starting login-gated proxy"
+  local pw; pw=$(grep ^password= .secrets/public_login.txt | cut -d= -f2-)
+  ( export PUBLIC_USER=owner PUBLIC_HASH="$(caddy hash-password --plaintext "$pw")"; detach "$(command -v caddy)" run --config infrastructure/public/Caddyfile >> "$ROOT/research/reports/caddy.log" 2>&1 & )
+}
 ensure_ollama() {
   [ "$(envv LLM_PROVIDER)" = "openai_compat" ] || return 0
   case "$(envv LLM_BASE_URL)" in *127.0.0.1:11434*|*localhost:11434*) ;; *) return 0;; esac
@@ -75,7 +82,7 @@ start)
   keep_awake
   ensure_ollama
   healthy || start_backend || { tg "AUTOPILOT: backend did not start. Nothing is trading today. See research/reports/backend.log"; exit 1; }
-  start_frontend
+  start_frontend; ensure_proxy
   paper_if_clear
   date +%F > research/reports/.autopilot_day
   st=$(curl -s -m 10 "$API/api/status")
@@ -100,7 +107,7 @@ watchdog)
     log "morning start was missed - running it now"; exec "$0" start
   fi
   keep_awake
-  ensure_ollama >/dev/null
+  ensure_ollama >/dev/null; ensure_proxy
   if ! healthy; then
     sleep 20; healthy && exit 0                                                           # ride out a slow response
     tg "Backend DOWN at $(date +%H:%M) - restarting it. Open positions are not being watched until it is back."

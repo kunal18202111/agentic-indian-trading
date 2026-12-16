@@ -27,3 +27,6 @@
 * Data feed is Yahoo (unofficial, delayed). Angel One / Upstox keys are not set.
 * Options agent service (OPTIONS_AGENT_ENABLED) needs GROWW_TOTP_SECRET + a Groww session; the paper options engine runs without it.
 * Releasing a kill switch or raising the mode needs the dashboard + PIN (deliberately not possible from Telegram).
+
+## Permanent dashboard address (Tailscale Funnel)
+`https://kunals-macbook-air.tail7df38a.ts.net` serves the full UI + API behind the login in `.secrets/public_login.txt` (user `owner`). Funnel is set once with `tailscale funnel --bg 8080` and persists in the Tailscale app; autopilot starts the login-gated Caddy proxy on :8080. Works while the Mac is on and signed in to Tailscale. The old quick-tunnel scripts are no longer needed.
