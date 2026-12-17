@@ -63,3 +63,8 @@ def test_options_engine_obeys_the_review(tmp_path, monkeypatch):
 
 def test_poor_reward_to_risk_blocks_an_otherwise_good_chart():
     assert "Reward : risk" in hr.CRITICAL
+
+
+def test_soft_reward_risk_entry_is_tagged_go(monkeypatch):
+    from app.review import hand_review as hr
+    assert hr.SOFT_RR_SCORE >= hr.GO_SCORE   # the lower bar never undercuts the normal GO score

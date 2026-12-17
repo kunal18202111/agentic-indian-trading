@@ -27,6 +27,7 @@ STORE = ROOT / "research" / "reviews"
 PASS, WARN, FAIL, NA = "PASS", "WARN", "FAIL", "N/A"
 CRITICAL = {"Swing structure", "Trend stack", "VWAP", "Supertrend", "Not chasing", "Room to run", "Reward : risk", "15m confirmation"}
 GO_SCORE = 68.0
+SOFT_RR_SCORE = 78.0      # lower-bar entry: allowed when ONLY 'Reward : risk' fails and the score is at least this (tagged, and sized at one lot by the options engine)
 
 
 def _c(check: str, status: str, why: str) -> Dict[str, str]:
@@ -211,7 +212,10 @@ def analyse(df5: pd.DataFrame, direction: str, daily: Optional[pd.DataFrame] = N
     score = round(100 * sum(pts[c["status"]] for c in scored) / max(len(scored), 1), 1)
     crit_fail = [c["check"] for c in ch if c["check"] in CRITICAL and c["status"] == FAIL]
     n_fail = [c["check"] for c in ch if c["status"] == FAIL]
-    if crit_fail or len(n_fail) >= 3:
+    soft = False
+    if crit_fail == ["Reward : risk"] and n_fail == ["Reward : risk"] and score >= SOFT_RR_SCORE:
+        verdict, soft = "GO", True                     # every other check passes or only warns; the weak reward:risk is accepted, tagged, and sized small
+    elif crit_fail or len(n_fail) >= 3:
         verdict = "NO"
     elif score >= GO_SCORE and len(n_fail) <= 1:
         verdict = "GO"
@@ -221,11 +225,13 @@ def analyse(df5: pd.DataFrame, direction: str, daily: Optional[pd.DataFrame] = N
     head = (f"{verdict} {score:.0f}%: " + (f"blocked by {', '.join(crit_fail or n_fail)}" if verdict == "NO" else
             f"{len([c for c in ch if c['status'] == PASS])} of {len(scored)} checks agree" + (f"; watch {', '.join(n_fail + [c['check'] for c in ch if c['status'] == WARN][:2])}" if verdict == "GO" else
                                                                                            f"; not yet: {', '.join(n_fail + [c['check'] for c in ch if c['status'] == WARN][:3])}")))
+    if soft:
+        head = f"GO (LOWER-BAR ENTRY) {score:.0f}%: only Reward : risk fails ({rr:.2f}:1); every other check passes or warns"
     reading = (f"{label or 'Instrument'} {word}. Price {px:.2f} is {'above' if px > e20 else 'below'} EMA20 and {'above' if px > vw else 'below'} VWAP; "
                f"RSI {rsi:.0f}, ADX {adx:.0f}, ATR {atr:.2f}. Day range {dl:.2f}-{dh:.2f}. " + (f"Nearest levels: support {sup[:2]}, resistance {res[:2]}." if True else ""))
     levels = {"support": sup, "resistance": res, "day_high": dh, "day_low": dl, "vwap": round(vw, 2), "ema20": round(e20, 2),
               "entry": round(entry, 2), "invalidation": round(inval, 2), "target": round(tgt, 2), "atr": round(atr, 2)}
-    return {"verdict": verdict, "score": score, "headline": head, "reading": reading, "checks": ch, "levels": levels, "direction": direction,
+    return {"verdict": verdict, "soft": soft, "score": score, "headline": head, "reading": reading, "checks": ch, "levels": levels, "direction": direction,
             "price": round(px, 2), "bars_to": str(d.index[-1]), "frame": d}
 
 
