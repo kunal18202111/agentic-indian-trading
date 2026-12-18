@@ -522,8 +522,8 @@ class OptionsPaper:
         mult = float(c.get("conf_risk_mult", 1.0)) if (rv and rv.get("score", 0) >= 85) else 1.0
         soft = bool(rv and rv.get("soft"))
         if soft:
-            reason += " | LOWER-BAR ENTRY (reward:risk below 1:1, everything else agreed): sized at 1 lot"
-        r = self.build(name, kind, None, side, 1 if soft else None, now, reason, risk_mult=mult)
+            reason += " | LOWER-BAR ENTRY (reward:risk below 1:1, everything else agreed): normal size (replay: PF 2.5 on listed indices)"
+        r = self.build(name, kind, None, side, None, now, reason, risk_mult=mult)
         if not r["ok"]:
             self._note(f"{name} {side} {kind}: skipped, {r['why']}"); return
         rep = self._ready_single(r["pos"], now)
