@@ -30,6 +30,7 @@ trading_day() {
   grep -qx "$(date +%F)" data/nse_holidays.txt 2>/dev/null && return 1
   return 0
 }
+hc() { local u; u=$(envv HEALTHCHECK_URL); [ -n "$u" ] && curl -s -m 10 -o /dev/null "$u"; return 0; }   # free dead-man ping (healthchecks.io): silence for 10 min = alert
 healthy() { curl -s -m 5 "$API/api/health" >/dev/null; }
 jfield() { python3 -c "import sys,json; d=json.load(sys.stdin); print(eval(sys.argv[1]))" "$1" 2>/dev/null; }
 start_backend() {
@@ -59,7 +60,9 @@ ensure_ollama() {
   for _ in $(seq 1 20); do curl -s -m 3 http://127.0.0.1:11434/api/tags >/dev/null && return 0; sleep 2; done
   tg "Ollama did not start - AI analyst/news LLM offline (rules still run)."; return 1
 }
-keep_awake() {   # no idle/system sleep until 15:45 (needs the charger for -s; closing the lid still sleeps the Mac)
+keep_awake() {   # no idle/system sleep until 15:45 (macOS only: a Linux server never sleeps)
+  command -v caffeinate >/dev/null || return 0
+  # no idle/system sleep until 15:45 (needs the charger for -s; closing the lid still sleeps the Mac)
   pgrep -f "caffeinate -i -s -t" >/dev/null && return 0
   local end secs; end=$(date -j -f "%H:%M" "15:45" +%s 2>/dev/null || date -d "15:45" +%s); secs=$(( end - $(date +%s) ))
   [ "$secs" -gt 60 ] && detach caffeinate -i -s -t "$secs" >/dev/null 2>&1 &
@@ -119,6 +122,7 @@ watchdog)
       tg "Backend restart FAILED. Nothing is managing positions - check the broker app / dashboard."
     fi
   fi
+  healthy && hc
   ;;
 eod)
   trading_day || exit 0
