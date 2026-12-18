@@ -46,7 +46,7 @@ DEFAULTS = {"enabled_indices": ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "NIF
             "max_loss_rs": 3500.0, "max_trades_per_day": 6, "daily_loss_rs": 7000.0,
             "entry_after": "09:45", "entry_before": "14:00", "square_off": "15:10", "half_spread_pct": 0.6, "min_half_spread": 0.30,
             "capital_rs": 200000.0, "max_open": 2, "max_lots": 4, "max_margin_pct": 80.0, "margin_pct": 9.0,
-            "conf_risk_mult": 1.0, "sell_stop_pct": 30.0, "sell_target_pct": 50.0, "sell_vix_min": 18.0, "max_packages": 2}
+            "daily_min_trade": True, "daily_min_after": "11:30", "conf_risk_mult": 1.0, "sell_stop_pct": 30.0, "sell_target_pct": 50.0, "sell_vix_min": 18.0, "max_packages": 2}
 
 
 def _cdf(x: float) -> float:
@@ -323,6 +323,54 @@ class OptionsPaper:
             if w["count"] < self.cfg["observe_cycles"]:
                 self._note(f"{name}: {res['dir']} building, observed {w['count']}/{self.cfg['observe_cycles']} cycles"); continue
             self._maybe_enter(name, res, now)
+        try:
+            self._daily_minimum(now)
+        except Exception as e:
+            self._note(f"daily-minimum entry failed ({type(e).__name__}: {str(e)[:80]})")
+
+    # Charts that must agree with the trade even for a FORCED entry: it still goes WITH the trend, never against it.
+    FORCED_MUST_PASS = ("Trend stack", "VWAP", "Supertrend", "15m confirmation")
+
+    def _daily_minimum(self, now: datetime) -> None:
+        """Paper-testing aid: if the strict gates produced no trade by `daily_min_after`, take the best-scoring, trend-aligned setup at ONE lot, tagged FORCED.
+        Room-to-run, reward:risk, swing structure, candles etc. may fail here; trend stack, VWAP, Supertrend and the 15m chart may not. All risk limits still apply."""
+        c = self.cfg
+        if not c.get("daily_min_trade") or not self.review_fn:
+            return
+        if not (time.fromisoformat(c["daily_min_after"]) <= now.time() < time.fromisoformat(c["entry_before"])):
+            return
+        if self.state["day"]["trades"] > 0 or self.state["positions"]:
+            return
+        best = None
+        for name in c["enabled_indices"]:
+            if self._gates(name, now, False):
+                continue
+            for d in ("UP", "DOWN"):
+                try:
+                    rv = self.review_fn(name, d, now)
+                except Exception:
+                    continue
+                fails = {x["check"] for x in rv.get("checks", []) if x["status"] == "FAIL"}
+                if fails & set(self.FORCED_MUST_PASS):
+                    continue
+                if best is None or rv["score"] > best[0]:
+                    best = (rv["score"], name, d, rv)
+        if best is None:
+            self._note("daily minimum: no setup with trend stack, VWAP, Supertrend and 15m all agreeing; no forced trade")
+            return
+        score, name, d, rv = best
+        vix = self.vix_fn()
+        sell = vix >= c["sell_vix_min"]
+        kind, side = (("PE" if d == "UP" else "CE"), "SELL") if sell else (("CE" if d == "UP" else "PE"), "BUY")
+        weak = [x["check"] for x in rv["checks"] if x["status"] == "FAIL"]
+        reason = (f"FORCED DAILY ENTRY (no strict-gate trade by {c['daily_min_after']}; best trend-aligned setup, 1 lot) | {d} | hand review "
+                  f"{rv['headline']} | accepted weak checks: {', '.join(weak) or 'none'} [review:{rv['id']}] | VIX {vix:.1f}")
+        if not SPECS[name].get("listed", True):
+            reason += " | NOTE: no exchange-listed option exists on this index; simulated, paper-only"
+        r = self.build(name, kind, None, side, 1, now, reason)
+        if not r["ok"]:
+            self._note(f"daily minimum {name} {side} {kind}: skipped, {r['why']}"); return
+        self._commit(r["pos"], now, "ENTER (FORCED)")
 
     # ---- entry building (shared by the auto scan, manual orders and the what-if analysis)
     def open_margin(self) -> float:

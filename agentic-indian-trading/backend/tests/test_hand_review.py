@@ -68,3 +68,17 @@ def test_poor_reward_to_risk_blocks_an_otherwise_good_chart():
 def test_soft_reward_risk_entry_is_tagged_go(monkeypatch):
     from app.review import hand_review as hr
     assert hr.SOFT_RR_SCORE >= hr.GO_SCORE   # the lower bar never undercuts the normal GO score
+
+
+def test_daily_minimum_takes_best_trend_aligned_setup(tmp_path, monkeypatch):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from app.options import paper as P
+    monkeypatch.setattr(P, "STATE", tmp_path / "opt.json", raising=False)
+    o = P.OptionsPaper(lambda: 14.0, lambda n: None, lambda n: 25000.0, cfg=lambda: {"enabled_indices": ["NIFTY"], "daily_min_trade": True, "daily_min_after": "11:30"})
+    chk = lambda bad: [{"check": c, "status": "FAIL" if c in bad else "PASS"} for c in ("Trend stack", "VWAP", "Supertrend", "15m confirmation", "Room to run")]
+    o.review_fn = lambda n, d, now: {"verdict": "NO", "score": 70 if d == "UP" else 90, "headline": "NO", "id": "x/y", "checks": chk({"Trend stack"} if d == "DOWN" else {"Room to run"})}
+    called = {}
+    o.build = lambda name, kind, strike, side, lots, now, reason, **k: (called.update(kind=kind, lots=lots, reason=reason) or {"ok": False, "why": "stub"})
+    o._daily_minimum(datetime(2026, 12, 18, 11, 40, tzinfo=ZoneInfo("Asia/Kolkata")))
+    assert called["kind"] == "CE" and called["lots"] == 1 and "FORCED DAILY ENTRY" in called["reason"]   # DOWN scored higher but fails Trend stack, so UP is chosen
