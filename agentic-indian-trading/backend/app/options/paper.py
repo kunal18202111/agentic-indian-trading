@@ -46,7 +46,7 @@ DEFAULTS = {"enabled_indices": ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "NIF
             "max_loss_rs": 3500.0, "max_trades_per_day": 6, "daily_loss_rs": 7000.0,
             "entry_after": "09:45", "entry_before": "14:00", "square_off": "15:10", "half_spread_pct": 0.6, "min_half_spread": 0.30,
             "capital_rs": 200000.0, "max_open": 2, "max_lots": 4, "max_margin_pct": 80.0, "margin_pct": 9.0,
-            "daily_min_trade": True, "daily_min_after": "11:30", "conf_risk_mult": 1.0, "sell_stop_pct": 30.0, "sell_target_pct": 50.0, "sell_vix_min": 18.0, "max_packages": 2}
+            "daily_min_trade": False, "daily_min_after": "11:30", "conf_risk_mult": 1.0, "sell_stop_pct": 30.0, "sell_target_pct": 50.0, "sell_vix_min": 18.0, "max_packages": 2}
 
 
 def _cdf(x: float) -> float:
