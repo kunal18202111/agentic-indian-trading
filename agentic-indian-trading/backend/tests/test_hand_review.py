@@ -82,3 +82,18 @@ def test_daily_minimum_takes_best_trend_aligned_setup(tmp_path, monkeypatch):
     o.build = lambda name, kind, strike, side, lots, now, reason, **k: (called.update(kind=kind, lots=lots, reason=reason) or {"ok": False, "why": "stub"})
     o._daily_minimum(datetime(2026, 12, 18, 11, 40, tzinfo=ZoneInfo("Asia/Kolkata")))
     assert called["kind"] == "CE" and called["lots"] == 1 and "FORCED DAILY ENTRY" in called["reason"]   # DOWN scored higher but fails Trend stack, so UP is chosen
+
+
+def test_carry_over_position_is_squared_off_first(tmp_path, monkeypatch):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from app.options import paper as P
+    ist = ZoneInfo("Asia/Kolkata")
+    o = P.OptionsPaper(lambda: 14.0, lambda n: None, lambda n: 25000.0, cfg=lambda: {})
+    o.state["positions"] = []
+    pos = P.OptPos("NIFTY", "CE", 25000.0, "2026-12-29", 75, 1, 100.0, "2026-12-18T13:58:00+05:30", 25000.0, 10.0, 75.0, 150.0, "t", last_premium=100.0)
+    o.state["positions"].append(P.asdict(pos))
+    closed = []
+    o._close = lambda p, px, spot, now, why: closed.append(why)
+    o._manage(datetime(2026, 12, 21, 9, 20, tzinfo=ist))
+    assert closed and closed[0].startswith("carry-over square-off") and not o.state["positions"]

@@ -240,7 +240,8 @@ class OptionsPaper:
             p.last_premium = round(mid, 2)
             exit_px = self.fill_for(p.index, p.kind, p.strike, date.fromisoformat(p.expiry), mid, "SELL" if p.side == "BUY" else "BUY")      # long exits at the bid, short covers at the ask
             why = None
-            if now.time() >= time.fromisoformat(self.cfg["square_off"]): why = "square-off 15:10"
+            if p.entry_ts[:10] < now.date().isoformat(): why = f"carry-over square-off (opened {p.entry_ts[:10]}; intraday only, the host was down at the 15:10 square-off)"
+            elif now.time() >= time.fromisoformat(self.cfg["square_off"]): why = "square-off 15:10"
             elif p.side == "BUY" and exit_px <= p.stop: why = f"stop (premium {exit_px} <= {p.stop})"
             elif p.side == "BUY" and exit_px >= p.target: why = f"target (premium {exit_px} >= {p.target})"
             elif p.side == "SELL" and exit_px >= p.stop: why = f"stop (short premium {exit_px} >= {p.stop})"
@@ -771,7 +772,8 @@ class OptionsPaper:
             try:
                 pnl = self._pkg_pnl(pkg, now); pkg["last_pnl"] = pnl
                 why = None
-                if now.time() >= time.fromisoformat(self.cfg["square_off"]): why = "square-off 15:10"
+                if pkg["entry_ts"][:10] < now.date().isoformat(): why = f"carry-over square-off (opened {pkg['entry_ts'][:10]}; intraday only)"
+                elif now.time() >= time.fromisoformat(self.cfg["square_off"]): why = "square-off 15:10"
                 elif pnl <= pkg["stop_pnl"]: why = f"stop (P&L {pnl:,.0f} <= {pkg['stop_pnl']:,.0f})"
                 elif pnl >= pkg["target_pnl"]: why = f"target (P&L {pnl:,.0f} >= {pkg['target_pnl']:,.0f})"
                 if why: self._close_package(pkg, now, why)
