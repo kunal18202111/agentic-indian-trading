@@ -276,6 +276,8 @@ def create_app(system: Optional[TradingSystem] = None, settings: Optional[Settin
         now = datetime.now(IST)
         if market_open(now, system.cfg.config.holidays):
             options.monitor(now)
+            if system.modes.mode == "PAPER" and not system.kill.engaged:
+                options.intrabar_scan(now)          # no-op unless opt_intrabar_entry is on
 
     async def options_fast_loop():
         """Option stops / targets / square-off every 2 s (was every ~30 s with a spot up to 20 s old)."""

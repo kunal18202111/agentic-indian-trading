@@ -46,7 +46,7 @@ DEFAULTS = {"enabled_indices": ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "NIF
             "max_loss_rs": 3500.0, "max_trades_per_day": 6, "daily_loss_rs": 7000.0,
             "entry_after": "09:45", "entry_before": "14:00", "square_off": "15:10", "half_spread_pct": 0.6, "min_half_spread": 0.30,
             "capital_rs": 200000.0, "max_open": 2, "max_lots": 4, "max_margin_pct": 80.0, "margin_pct": 9.0,
-            "daily_min_trade": False, "daily_min_after": "11:30", "conf_risk_mult": 1.0, "sell_stop_pct": 30.0, "sell_target_pct": 50.0, "sell_vix_min": 18.0, "max_packages": 2}
+            "daily_min_trade": False, "intrabar_entry": False, "intrabar_secs": 10, "daily_min_after": "11:30", "conf_risk_mult": 1.0, "sell_stop_pct": 30.0, "sell_target_pct": 50.0, "sell_vix_min": 18.0, "max_packages": 2}
 
 
 def _cdf(x: float) -> float:
@@ -113,6 +113,26 @@ def direction(df5: pd.DataFrame) -> Dict[str, Any]:
     return {"dir": None, "lines": up["lines"][:2] + [f"no consistent direction: bullish fails = {'; '.join(up['fails'])}"]}
 
 
+def alignment(done: pd.DataFrame) -> Dict[str, Any]:
+    """Forming-candle mode: the part of direction() that does NOT depend on the candle still forming. `done` = COMPLETED 5m bars only.
+    Returns {"dir": UP/DOWN/None, "level": the prior 30-min high (UP) or low (DOWN) that price must cross, "lines": [...]}."""
+    if len(done) < 8:
+        return {"dir": None, "level": None, "lines": ["not enough completed bars"]}
+    st = {}
+    for short in (False, True):
+        ok, lines = True, []
+        for m in (15, 10):
+            r = confirm.tf_state(confirm.resample_complete(done, m), short)
+            ok = ok and r["ok"]
+            lines.append(f"{m}m: {'bearish' if short else 'bullish'} (EMA9/EMA20/VWAP agree)" if r["ok"] else f"{m}m: NOT {'bearish' if short else 'bullish'}")
+        st[short] = (ok, lines)
+    if st[False][0]:
+        return {"dir": "UP", "level": float(done["high"].iloc[-6:].max()), "lines": st[False][1]}
+    if st[True][0]:
+        return {"dir": "DOWN", "level": float(done["low"].iloc[-6:].min()), "lines": st[True][1]}
+    return {"dir": None, "level": None, "lines": st[False][1]}
+
+
 @dataclass
 class OptPos:
     index: str; kind: str; strike: float; expiry: str; lot: int; lots: int
@@ -137,6 +157,7 @@ class OptionsPaper:
         self.on_event: Optional[Callable[[str, str], None]] = None        # (title, text): phone alert for every autonomous entry/exit; must never break trading
         self.watch: Dict[str, Dict[str, Any]] = {}
         self.last_boundary: Optional[datetime] = None
+        self._ib_last = 0.0; self._ib_align: Dict[str, Any] = {}; self._ib_fired: set = set()
         self.log: List[str] = []
         self.state = self._load()
 
@@ -251,6 +272,48 @@ class OptionsPaper:
             else:
                 keep.append(asdict(p))
         self.state["positions"] = keep
+
+    def intrabar_scan(self, now: datetime) -> None:
+        """OPTIONAL forming-candle entry (cfg intrabar_entry, default OFF). The 15m/10m alignment is read from COMPLETED candles; the 5m breakout of the
+        prior 30-min high/low is taken the moment price crosses it instead of waiting for the 5m close. Everything after that (desk gate, hand review,
+        research gate, risk limits, sizing) is unchanged. Called every few seconds; at most one try per index per 5m candle."""
+        c = self.cfg
+        if not c.get("intrabar_entry"):
+            return
+        if not (time.fromisoformat(c["entry_after"]) <= now.time() < time.fromisoformat(c["entry_before"])):
+            return
+        if time_mod.time() - self._ib_last < c["intrabar_secs"]:
+            return
+        self._ib_last = time_mod.time()
+        boundary = now.replace(minute=now.minute - now.minute % 5, second=0, microsecond=0)
+        with _lock:
+            open_idx = {p["index"] for p in self.state["positions"]}
+            for name in c["enabled_indices"]:
+                key = (name, boundary)
+                if name in open_idx or key in self._ib_fired:
+                    continue
+                try:
+                    al = self._ib_align.get(name)
+                    if not al or al["boundary"] != boundary:
+                        df = self.bars_fn(name)
+                        done = df[df.index < boundary]
+                        al = {**alignment(done), "boundary": boundary}
+                        self._ib_align[name] = al
+                    if not al["dir"]:
+                        continue
+                    spot = float(self.spot_fn(name))
+                    crossed = spot > al["level"] if al["dir"] == "UP" else spot < al["level"]
+                    if not crossed:
+                        continue
+                    self._ib_fired.add(key)
+                    res = {"dir": al["dir"], "lines": al["lines"] + [f"INTRABAR: spot {spot:.2f} crossed the prior 30-min {'high' if al['dir'] == 'UP' else 'low'} {al['level']:.2f} inside the forming 5m candle"]}
+                    self.watch[name] = {"dir": al["dir"], "count": c["observe_cycles"], "lines": res["lines"], "as_of": now.isoformat()}
+                    self._note(f"{name}: INTRABAR {al['dir']} break at {spot:.2f}; running the gates")
+                    self._maybe_enter(name, res, now)
+                except Exception as e:
+                    self._note(f"{name}: intrabar check failed ({type(e).__name__})")
+            self._ib_fired = {k for k in self._ib_fired if k[1] >= boundary}
+            self._save()
 
     def monitor(self, now: datetime) -> None:
         """Fast path (every ~2 s): stop / target / square-off for open positions and strategies. No scanning, no new entries."""

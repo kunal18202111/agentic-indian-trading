@@ -10,11 +10,11 @@ sys.path.insert(0, os.getcwd())
 import pandas as pd
 from app.market_data.providers import YahooData
 from app.market_data.yahoo_live import YahooLive
-from app.options.paper import SPECS, direction, bs_price, next_expiry, t_years, charges, IST
+from app.options.paper import SPECS, direction, alignment, bs_price, next_expiry, t_years, charges, IST
 from app.review import hand_review as hr
 
 STOP, TARGET, HS_PCT, MIN_HS, OBS = 0.25, 0.50, 0.6, 0.30, 2
-VARIANTS = ("A_direction_only", "B_review_GO_strict", "C_review_GO_or_softGO")
+VARIANTS = ("A_direction_only", "B_review_GO_strict", "C_review_GO_or_softGO", "D_intrabar_direction_only", "E_intrabar_review_GO_or_softGO")
 
 def fill(mid, side):
     hs = max(MIN_HS, mid * HS_PCT / 100)
@@ -46,13 +46,36 @@ def run(names):
                 for v, p in list(open_.items()):
                     if p and _manage(p, d5, i, vix, sp, res[v]): open_[v] = None
                 if not (time(9, 45) <= ts.time() < time(14, 0)): continue
+                # ---- forming-candle variants: alignment from COMPLETED bars, entry the moment price crosses the prior 30-min extreme inside this bar
+                done = df[df.index < ts]
+                try: al = alignment(done)
+                except Exception: al = {"dir": None}
+                if al["dir"]:
+                    o, hi_, lo_ = float(d5["open"].iloc[i]), float(d5["high"].iloc[i]), float(d5["low"].iloc[i])
+                    if al["dir"] == "UP" and hi_ > al["level"]: px = max(o, al["level"])
+                    elif al["dir"] == "DOWN" and lo_ < al["level"]: px = min(o, al["level"])
+                    else: px = None
+                    if px is not None:
+                        rvi = None
+                        for v in ("D_intrabar_direction_only", "E_intrabar_review_GO_or_softGO"):
+                            if open_[v]: continue
+                            if v.startswith("E"):
+                                if rvi is None:
+                                    part = d5.iloc[i:i + 1].copy()
+                                    part["open"], part["high"], part["low"], part["close"] = o, max(o, px), min(o, px), px
+                                    part["volume"] = float(done["volume"].iloc[-6:].median()) * 0.5
+                                    try: rvi = hr.analyse(pd.concat([done, part]), al["dir"], prior, None, name)
+                                    except Exception: rvi = {"verdict": "NO"}
+                                if rvi["verdict"] != "GO": continue
+                            open_[v] = _open(name, sp, al["dir"], d5, i, vix, spot=px)
+                            if _manage(open_[v], d5, i, vix, sp, res[v]): open_[v] = None      # the entry bar's own close can already stop it out
                 hist = df[df.index <= ts]
                 try: r = direction(hist)
                 except Exception: continue
                 watch = {"dir": r["dir"], "n": (watch["n"] + 1 if r["dir"] and r["dir"] == watch["dir"] else (1 if r["dir"] else 0))} if r["dir"] else {"dir": None, "n": 0}
                 if not r["dir"] or watch["n"] < OBS: continue
                 rv = None
-                for v in VARIANTS:
+                for v in VARIANTS[:3]:
                     if open_[v]: continue
                     if v != "A_direction_only":
                         if rv is None:
@@ -71,18 +94,20 @@ def _vix_at(vix, ts):
 def _prem(p, spot, ts, vix, sp):
     return bs_price(p["kind"], spot, p["strike"], t_years(ts, p["expiry"]), _vix_at(vix, ts) / 100 * sp["iv_mult"])
 
-def _open(name, sp, d, d5, i, vix):
-    ts, spot = d5.index[i], float(d5["close"].iloc[i])
+def _open(name, sp, d, d5, i, vix, spot=None):
+    ts = d5.index[i]; intra = spot is not None
+    spot = float(d5["close"].iloc[i]) if spot is None else float(spot)
     kind = "CE" if d == "UP" else "PE"
     k = round(spot / sp["step"]) * sp["step"]
     exp = next_expiry(ts.date(), sp["expiry_weekday"], sp["weekly"])
-    p = {"name": name, "kind": kind, "strike": k, "expiry": exp, "entry_ts": ts, "dir": d}
+    p = {"name": name, "kind": kind, "strike": k, "expiry": exp, "entry_ts": ts, "dir": d, "intra": intra}
     mid = _prem(p, spot, ts, vix, sp); f = fill(mid, "BUY")
     p.update(entry=f, stop=f * (1 - STOP), target=f * (1 + TARGET), lot=sp["lot"], bad=f < 1.0)
     return p
 
 def _manage(p, d5, i, vix, sp, out):
-    if i <= d5.index.get_loc(p["entry_ts"]): return False
+    loc = d5.index.get_loc(p["entry_ts"])
+    if i < loc or (i == loc and not p.get("intra")): return False
     ts = d5.index[i]; spot = float(d5["close"].iloc[i])
     ex = fill(_prem(p, spot, ts, vix, sp), "SELL")
     if ex <= p["stop"]: _fin(p, ex, ts, "stop", out); return True

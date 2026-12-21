@@ -139,6 +139,8 @@ class TradingConfig(BaseModel):
     opt_enabled_indices: List[str] = Field(default_factory=lambda: ["NIFTY", "BANKNIFTY", "SENSEX", "FINNIFTY", "NIFTYIT", "NIFTYAUTO", "NIFTYPHARMA", "NIFTYFMCG", "NIFTYMETAL"])
     opt_conf_risk_mult: float = Field(1.0, ge=1.0, le=3.0)   # per-trade risk budget multiplier when the hand review scores >= 85 (1.0 = off)
     opt_daily_min_trade: bool = False                         # if no option trade by opt_daily_min_after, take the best-aligned setup at 1 lot, tagged FORCED (paper data every day)
+    opt_intrabar_entry: bool = False                          # forming-candle entry: take the 5m breakout when price crosses the level, not at the 5m close (off until replay-proven)
+    opt_intrabar_secs: int = 10
     opt_daily_min_after: str = "11:30"
     opt_observe_cycles: int = Field(2, ge=1)
     opt_stop_pct: float = Field(25.0, gt=0, lt=100)
