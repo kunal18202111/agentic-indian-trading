@@ -27,6 +27,8 @@ STORE = ROOT / "research" / "reviews"
 PASS, WARN, FAIL, NA = "PASS", "WARN", "FAIL", "N/A"
 CRITICAL = {"Swing structure", "Trend stack", "VWAP", "Supertrend", "Not chasing", "Room to run", "Reward : risk", "15m confirmation"}
 GO_SCORE = 68.0
+ROOM_FAIL, ROOM_PASS = 0.8, 1.5      # room-to-run (ATRs to the next wall): below FAIL = fail, below PASS = warn (tuned only with replay evidence)
+RR_FAIL, RR_PASS = 1.0, 1.5          # reward:risk likewise
 SOFT_RR_SCORE = 78.0      # lower-bar entry: allowed when ONLY 'Reward : risk' fails and the score is at least this (tagged, and sized at one lot by the options engine)
 
 
@@ -130,7 +132,7 @@ def analyse(df5: pd.DataFrame, direction: str, daily: Optional[pd.DataFrame] = N
     if ahead:
         dist, nm, lv = ahead[0]
         room = dist / atr
-        ch.append(_c("Room to run", PASS if room >= 1.5 else WARN if room >= 0.8 else FAIL,
+        ch.append(_c("Room to run", PASS if room >= ROOM_PASS else WARN if room >= ROOM_FAIL else FAIL,
                      f"next {'resistance' if up else 'support'} is {nm} {lv:.2f}, {room:.1f} ATR away" + ("" if room >= 1.5 else ": the trade runs into a wall almost at once")))
         target_lv = lv
     else:
@@ -204,7 +206,7 @@ def analyse(df5: pd.DataFrame, direction: str, daily: Optional[pd.DataFrame] = N
     entry = (plan or {}).get("entry") or px
     risk, reward = abs(entry - inval), abs(tgt - entry)
     rr = reward / risk if risk > 0 else 0.0
-    ch.append(_c("Reward : risk", PASS if rr >= 1.5 else WARN if rr >= 1.0 else FAIL,
+    ch.append(_c("Reward : risk", PASS if rr >= RR_PASS else WARN if rr >= RR_FAIL else FAIL,
                  f"entry {entry:.2f}, invalidation {inval:.2f}, first target {tgt:.2f}: risk {risk:.2f} for reward {reward:.2f} = {rr:.2f}:1"))
 
     pts = {PASS: 1.0, WARN: 0.5, FAIL: 0.0}
