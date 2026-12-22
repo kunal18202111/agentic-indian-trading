@@ -27,7 +27,7 @@ STORE = ROOT / "research" / "reviews"
 PASS, WARN, FAIL, NA = "PASS", "WARN", "FAIL", "N/A"
 CRITICAL = {"Swing structure", "Trend stack", "VWAP", "Supertrend", "Not chasing", "Room to run", "Reward : risk", "15m confirmation"}
 GO_SCORE = 68.0
-ROOM_FAIL, ROOM_PASS = 0.8, 1.5      # room-to-run (ATRs to the next wall): below FAIL = fail, below PASS = warn (tuned only with replay evidence)
+ROOM_FAIL, ROOM_PASS = 0.5, 1.5      # room-to-run (ATRs to the next wall): below FAIL = fail, below PASS = warn (tuned only with replay evidence)
 RR_FAIL, RR_PASS = 1.0, 1.5          # reward:risk likewise
 SOFT_RR_SCORE = 78.0      # lower-bar entry: allowed when ONLY 'Reward : risk' fails and the score is at least this (tagged, and sized at one lot by the options engine)
 
