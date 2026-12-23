@@ -146,7 +146,7 @@ def evaluate(*, direction: str, instrument: str, index: str, now: datetime, desk
     if glob and glob.get("ok_count", 0) >= 5:
         gb = glob["bias"]
         if want and ((direction == "UP" and gb == "BEARISH") or (direction == "DOWN" and gb == "BULLISH")):
-            ch.append(_c("Global markets", FAIL if glob.get("strong") else WARN, f"global backdrop {gb} (score {glob['score']:+d}) argues against a {direction} trade"))
+            ch.append(_c("Global markets", WARN, f"global backdrop {gb} (score {glob['score']:+d}) argues against a {direction} trade (warning only: replay showed blocking on it cost profit)"))
         else:
             ch.append(_c("Global markets", PASS, f"global backdrop {gb} (score {glob['score']:+d})"))
     else:

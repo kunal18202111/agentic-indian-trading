@@ -46,7 +46,7 @@ def test_momentum_global_news_and_cost_checks():
     assert status_of(run(deep=deep(("BEAR",) * 5, m3=0.12)), "Momentum") == "FAIL"                  # short while the last bars rise
     assert status_of(run(deep=deep(("BEAR",) * 5, rsi=20)), "Momentum") == "WARN"                    # chasing an oversold move
     g = {"ok_count": 12, "bias": "BULLISH", "score": 5, "strong": True}
-    assert status_of(run(glob=g), "Global markets") == "FAIL"
+    assert status_of(run(glob=g), "Global markets") == "WARN"          # warning only: the replay showed blocking on it cost profit
     assert status_of(run(news={"HDFCBANK": {"risk": "HIGH", "sentiment": -3}}), "Heavyweight news") == "FAIL"
     assert status_of(run(analysis={"entry_cost": 1100, "reward_risk": 1.5}), "Cost of entry") == "FAIL"   # the futures lesson: ~Rs 1.1k cost vs Rs 3.5k stop
     assert status_of(run(analysis={"entry_cost": 600, "reward_risk": 1.5}), "Cost of entry") == "WARN"
