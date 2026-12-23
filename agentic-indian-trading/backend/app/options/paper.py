@@ -407,6 +407,8 @@ class OptionsPaper:
             return
         best = None
         for name in c["enabled_indices"]:
+            if not SPECS[name].get("listed", True):
+                continue                                  # forced entries only on exchange-listed options; sector indices are simulated
             if self._gates(name, now, False):
                 continue
             for d in ("UP", "DOWN"):
