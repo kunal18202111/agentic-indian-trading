@@ -35,7 +35,7 @@ healthy() { curl -s -m 5 "$API/api/health" >/dev/null; }
 jfield() { python3 -c "import sys,json; d=json.load(sys.stdin); print(eval(sys.argv[1]))" "$1" 2>/dev/null; }
 start_backend() {
   log "starting backend"
-  ( cd backend && detach "$ROOT/.venv/bin/python" -m uvicorn app.main:app --host 127.0.0.1 --port 8000 >> "$ROOT/research/reports/backend.log" 2>&1 & )   # python -m: survives moving the folder
+  ( ulimit -n 65536 2>/dev/null || ulimit -n 10240 2>/dev/null; cd backend && detach "$ROOT/.venv/bin/python" -m uvicorn app.main:app --host 127.0.0.1 --port 8000 >> "$ROOT/research/reports/backend.log" 2>&1 & )   # python -m: survives moving the folder
   for _ in $(seq 1 45); do healthy && return 0; sleep 2; done
   return 1
 }
